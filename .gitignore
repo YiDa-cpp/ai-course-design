@@ -14,7 +14,10 @@ read_docs.py
 docs_text.txt
 
 # ---------- 数据集（体积大，放本地或网盘） ----------
-data/
+data/*
+!data/README.md
+!data/raw/
+!data/raw/.gitkeep
 data_raw/
 大作业数据集/
 数据集/

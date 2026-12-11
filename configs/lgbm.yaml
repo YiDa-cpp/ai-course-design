@@ -1,0 +1,44 @@
+# LightGBM 训练配置（D5–D6 使用）
+# 用法：python -m src.train --config configs/lgbm.yaml（待 train.py 接入后生效）
+
+seed: 42
+
+data:
+  target: SeriousDlqin2yrs      # 换数据集时同步改 src/config.py
+  id_col: id
+  valid_size: 0.15
+  test_size: 0.15
+
+cv:
+  folds: 5
+  scoring: roc_auc
+  shuffle: true
+
+model:
+  type: lightgbm
+  params:
+    n_estimators: 800
+    learning_rate: 0.05
+    num_leaves: 31
+    max_depth: -1
+    min_child_samples: 50
+    subsample: 0.8
+    colsample_bytree: 0.8
+    reg_lambda: 1.0
+    reg_alpha: 0.0
+    scale_pos_weight: 1.0        # 类别不平衡时试 正/负 比例
+    n_jobs: -1
+
+training:
+  early_stopping_rounds: 50
+  eval_metric: auc
+
+search:
+  enabled: false                 # D6 打开
+  n_iter: 30
+  param_grid:
+    num_leaves: [15, 31, 63]
+    learning_rate: [0.02, 0.05, 0.1]
+    min_child_samples: [20, 50, 100]
+    colsample_bytree: [0.6, 0.8, 1.0]
+    subsample: [0.7, 0.8, 1.0]
