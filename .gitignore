@@ -1,0 +1,82 @@
+# ============================================================
+# 人工智能课程设计 · 银行贷款逾期预测
+# Git 忽略规则（.gitignore）
+# 原则：只提交“代码 + 报告 + 少量说明”，数据、模型、环境、临时文件一律不传
+# ============================================================
+
+# ---------- 本地参考文档 / 规划文档（不需要进代码仓库） ----------
+人工智能课程设计指南.docx
+人工智能课程设计报告通用模板.docx
+银行信贷逾期预测_开发规划.docx
+银行信贷逾期预测_开发规划.pdf
+build_plan.py
+read_docs.py
+docs_text.txt
+
+# ---------- 数据集（体积大，放本地或网盘） ----------
+data/
+data_raw/
+大作业数据集/
+数据集/
+*.csv
+*.tsv
+*.xlsx
+*.xls
+*.parquet
+*.feather
+*.zip
+*.rar
+*.7z
+
+# ---------- 模型与中间产物 ----------
+models/
+*.joblib
+*.pkl
+*.pickle
+*.h5
+*.pt
+*.pth
+*.ckpt
+*.onnx
+*.npy
+*.npz
+
+# ---------- Python 环境与缓存 ----------
+.venv/
+venv/
+env/
+ENV/
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+dist/
+*.egg-info/
+.eggs/
+pip-wheel-metadata/
+
+# ---------- Jupyter ----------
+.ipynb_checkpoints/
+
+# ---------- 日志与临时输出 ----------
+*.log
+logs/
+tmp/
+temp/
+.reports_tmp/
+
+# ---------- 编辑器 / 操作系统 ----------
+.vscode/
+.idea/
+*.swp
+*~
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ---------- 密钥与环境变量 ----------
+.env
+*.env
+!.env.example
