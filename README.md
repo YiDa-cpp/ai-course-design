@@ -69,6 +69,14 @@ python -m src.predict --input data/raw/train.csv --output reports/pred.csv
 python -m unittest discover -s tests -v
 ```
 
+## 在线展示页
+
+`index.html` 是一页式展示：数据 → 方法 → 结果 → 阈值决策（可拖动滑块）→ 可解释 → 演示 → 结论。适合答辩时直接投屏，也可以发给老师看。
+
+- 本地查看：双击 `index.html` 即可（不需要装 Python，图片与脚本都在仓库里）
+- 部署到 GitHub Pages：仓库 **Settings → Pages → Source 选 Deploy from a branch**，Branch 选 `main`、目录选 `/ (root)`，保存后访问 `https://YiDa-cpp.github.io/ai-course-design/`
+- 重新生成：`python tools/build_site.py`（会重新读取 `reports/tables/` 的阈值表与指标，保证页面和最新结果一致）
+
 ## 代码完成度
 
 | 模块 | 状态 | 对应计划 |
