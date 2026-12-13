@@ -52,7 +52,8 @@ def main():
     ap.add_argument("--model", required=True, help="模型路径，如 models/baseline_lr.joblib")
     ap.add_argument("--input", required=True, help="待预测 CSV")
     ap.add_argument("--output", default="reports/pred.csv", help="输出 CSV 路径")
-    ap.add_argument("--threshold", type=float, default=0.3, help="判定阈值，默认 0.3")
+    ap.add_argument("--threshold", type=float, default=C.DECISION_THRESHOLD,
+                    help="判定阈值，默认取 src/config.py 的 DECISION_THRESHOLD（D7 阈值扫描结果）")
     args = ap.parse_args()
 
     C.ensure_dirs()

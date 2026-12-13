@@ -83,7 +83,8 @@ python -m unittest discover -s tests -v
 | `src/train.py` | ✅ 基线三件套（Dummy / LR / 决策树），统一评估 | D4 |
 | `src/train_gbm.py` | ✅ LightGBM / XGBoost / 随机森林对比，随机搜索 + 早停 | D5 |
 | `src/compare_models.py` | ✅ 重复 5×3 折 CV、配对 t 检验、RF 搜索、软投票准入 | D6 |
-| `src/predict.py` | ✅ 批量预测 + A/B/C/D 风险分级 | D8 |
+| `src/evaluate_final.py` | ✅ 阈值扫描 / 风险分级 / SHAP / 错误分析 / 测试集一次性评估 | D7 |
+| `src/predict.py` | ✅ 批量预测 + A/B/C/D 风险分级（默认阈值 0.15） | D8 |
 | `app/streamlit_app.py` | 🟡 页面已搭好，表单字段待替换为真实字段 | D8 |
 
 ## 基线结果（D4）
@@ -133,6 +134,27 @@ python -m unittest discover -s tests -v
 - 最终模型：**LightGBM（D5 调参，396 棵，137 特征）**，验证集 AUC 0.7685 / KS 0.4281。
 - 重复 CV 比单次验证高约 0.02，说明验证集这一折偏难；报告里以重复 CV 为主、验证集为辅，两个口径都写。
 - 产出：`reports/tables/model_comparison.csv`、`reports/tables/model_comparison.json`、`reports/figures/13_repeated_cv.png`、`models/final_model.joblib`。
+
+## 评估、阈值与解释（D7）
+
+阈值、分级、SHAP 全部在验证集上完成；测试集只打开一次，只看结果、不再调整。
+
+验证集 1,653 行（违约率 19.5%），成本按「漏判坏客户 = 5、误拒好客户 = 1」计：
+
+| 业务口径 | 阈值 | 通过率 | 通过样本逾期率 | 召回率 | 精确率 | 期望成本 |
+|---|---|---|---|---|---|---|
+| 保守（坏账 ≤ 5%） | 0.07 | 35.0% | 4.8% | 91.3% | 27.4% | 920 |
+| **均衡（成本最低）** | **0.15** | **55.3%** | **7.4%** | **78.9%** | **34.4%** | **825** |
+| 激进（坏账 ≤ 12%） | 0.29 | 73.0% | 11.7% | 56.2% | 40.6% | 970 |
+
+- 均衡阈值 0.15 的成本 825，比保守低 95、比激进低 145；三档都写进报告，让业务方按风险偏好选，而不是只给一个数字。
+- 风险分级按验证集分位数：A ≥ 0.527（占 5%，实际逾期 **50.6%**）、B ≥ 0.353（15%，39.9%）、C ≥ 0.123（30%，24.7%）、D（50%，7.0%），等级与逾期率严格单调。
+- 全局 SHAP Top5：`x_122` 近 6 个月有金融类交易月份数、`x_127` 金融类消费金额均值/标准差、`x_146` 180 天内单笔放款最小值、`x_125` 金融类消费金额、`x_140` 90 天内单笔放款最大值——「多头借贷 + 金融消费活跃」是主信号，与 D2 的单变量结论一致。
+- 个体解释：`17_shap_waterfall_high.png`（A 档客户，`x_122` 交易 6 个月 +0.38）、`18_shap_waterfall_low.png`（D 档客户，`x_122` 仅 2 个月 −0.18）。
+- 错误分析（t=0.15）：验证集漏过 68 个坏客户（28.8%）、误拒 485 个好客户（36.4%）；明细见 `reports/tables/error_cases.csv`，报告 6.3 节据此写「错在什么人身上」。
+- 测试集一次性评估：AUC **0.8028** / KS **0.4859** / PR-AUC **0.4605** / F1 **0.5009**（t=0.15），通过率 55.0%，通过样本逾期率 **6.05%**（全样本 19.5%）。测试集比验证集高 3 个点，属于这一折偏易，不是调参痕迹——阈值在测试集上没有任何调整。
+- LightGBM 概率没有校准（`class_weight` 让它整体偏高），A/B/C/D 用分位数定义恰好绕开这个问题；报告里说明「分级是相对排序，不是绝对违约概率」。
+- 产出：`reports/figures/14_threshold_cost.png`–`19_test_roc_pr.png`、`reports/tables/{threshold_analysis,risk_grades,shap_top_features,error_cases}.csv`、`reports/tables/final_metrics.json`、`models/final_model_full.joblib`。
 
 ## 数据来源
 

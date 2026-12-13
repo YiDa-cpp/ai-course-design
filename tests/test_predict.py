@@ -21,7 +21,9 @@ class TestRiskGrade(unittest.TestCase):
         self.assertEqual(risk_grade(1.0), "A")
 
     def test_monotonic(self):
-        grades = [risk_grade(p) for p in (0.01, 0.15, 0.3, 0.6)]
+        t = C.RISK_THRESHOLDS
+        probs = (t["C"] - 0.05, t["C"] + 0.05, t["B"] + 0.05, t["A"] + 0.05)
+        grades = [risk_grade(p) for p in probs]
         self.assertEqual(grades, ["D", "C", "B", "A"])
 
 

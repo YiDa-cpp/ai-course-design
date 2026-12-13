@@ -71,6 +71,7 @@ logs/
 tmp/
 temp/
 .tmp/
+_*.txt
 .reports_tmp/
 
 # ---------- 编辑器 / 操作系统 ----------
