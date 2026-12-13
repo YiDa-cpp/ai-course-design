@@ -4,8 +4,8 @@
 seed: 42
 
 data:
-  target: SeriousDlqin2yrs      # 换数据集时同步改 src/config.py
-  id_col: id
+  target: y                     # 换数据集时同步改 src/config.py
+  id_col: user_id
   valid_size: 0.15
   test_size: 0.15
 

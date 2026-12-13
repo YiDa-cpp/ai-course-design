@@ -4,7 +4,7 @@
 
 给定借款人的申请信息与历史还款行为，预测其未来是否发生严重逾期，输出违约概率与 A/B/C/D 风险等级。
 
-> 当前进度：**D4 基线完成**。137 个特征上跑了 Dummy / 逻辑回归 / 浅层决策树，LR 验证集 AUC 0.748、KS 0.399，是当前基线；测试集仍封存。之前的 D3 笔记（特征筛选、WOE/IV、不平衡对比）和 D2 的 `01_eda.ipynb` 都还能直接跑。
+> 当前进度：**D5 集成模型对比完成**。随机森林验证 AUC 0.767 / KS 0.443 领先，LightGBM 调参后 0.765 / 0.418，XGBoost 0.760。下一步 D6 细化调参与模型融合；测试集仍封存。
 
 ## 目录结构
 
@@ -79,6 +79,7 @@ python -m unittest discover -s tests -v
 | `src/features.py` | ✅ 划分 / 清洗 / Pipeline / WOE / IV 全部可用 | D3 |
 | `src/evaluate.py` | ✅ AUC / KS / PR-AUC / 阈值扫描 / 业务成本阈值 | D4 |
 | `src/train.py` | ✅ 基线三件套（Dummy / LR / 决策树），统一评估 | D4 |
+| `src/train_gbm.py` | ✅ LightGBM / XGBoost / 随机森林对比，随机搜索 + 早停 | D5 |
 | `src/predict.py` | ✅ 批量预测 + A/B/C/D 风险分级 | D8 |
 | `app/streamlit_app.py` | 🟡 页面已搭好，表单字段待替换为真实字段 | D8 |
 
@@ -93,6 +94,23 @@ python -m unittest discover -s tests -v
 | 决策树（depth=4） | 0.7437 ± 0.0134 | 0.7280 | 0.388 | 0.349 | 0.460 / 0.328 / 0.770 |
 
 图见 `reports/figures/11_baseline_roc_pr.png`，表见 `reports/tables/baseline_results.csv`。浅层树没有赢过线性模型，说明当前特征与标签的关系以单调/线性为主；D5 的 LightGBM 要验证的是「非线性交互 + 缺失原生处理」能不能把 AUC 再抬一档。
+
+## 集成模型结果（D5）
+
+同一套 137 特征、同一个验证集；LightGBM / XGBoost 原生处理缺失，随机森林用中位数填充。固定模型 5 折 CV，调参用 3 折随机搜索 20 组。
+
+| 模型 | CV AUC | 验证 AUC | KS | PR-AUC |
+|---|---|---|---|---|
+| LightGBM（固定参数） | 0.7639 ± 0.0130 | 0.7542 | 0.392 | 0.409 |
+| XGBoost（固定参数） | 0.7774 ± 0.0112 | 0.7596 | 0.401 | 0.405 |
+| 随机森林（depth=10） | 0.7855 ± 0.0155 | **0.7667** | **0.443** | 0.409 |
+| LightGBM（调参 + 早停 396 棵） | 0.7854 ± 0.0101 | 0.7653 | 0.418 | 0.406 |
+
+- 集成模型整体比 D4 的 LR 基线（0.748）高 1–2 个点，说明非线性交互确实存在，只是幅度不大。
+- 随机森林的 KS 0.443 最高，排序能力最强；LightGBM 调参后 KS 0.418，已经追近。
+- 调参把 LightGBM 从 0.754 抬到 0.765（+1.1 个点），最佳参数：`num_leaves=63, learning_rate=0.02, min_child_samples=200, colsample_bytree=0.6, subsample=0.8, reg_lambda=20`，早停得到 396 棵树。
+- 差距在噪声范围内：训练集只有 7.7k 行，验证集 1.6k 行，AUC 差 0.002 没有统计意义，D6 会用重复交叉验证复核。
+- 产出：`reports/tables/gbm_metrics.json`、`reports/tables/experiments.csv`、`reports/figures/12_gbm_roc_pr.png`、`models/lgbm_tuned.joblib`。
 
 ## 数据来源
 
