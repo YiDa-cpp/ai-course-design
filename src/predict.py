@@ -9,7 +9,6 @@
 """
 import argparse
 
-import joblib
 import pandas as pd
 
 from . import config as C
@@ -29,6 +28,8 @@ def risk_grade(prob):
 def load_model(path):
     if not path:
         raise ValueError("请用 --model 指定模型文件（.joblib）")
+    import joblib  # 延迟导入：只做风险分级/冒烟测试时不需要装 joblib
+
     return joblib.load(path)
 
 
