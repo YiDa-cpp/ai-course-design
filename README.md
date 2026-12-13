@@ -4,7 +4,7 @@
 
 给定借款人的申请信息与历史还款行为，预测其未来是否发生严重逾期，输出违约概率与 A/B/C/D 风险等级。
 
-> 当前进度：**D6 模型定型完成**。重复交叉验证推翻了 D5 的「随机森林领先」：LightGBM 0.7902 ± 0.0162，显著优于随机森林（p=0.004）；RF+LGBM 融合未达准入，最终模型定为 LightGBM（验证 AUC 0.769 / KS 0.428）。下一步 D7 阈值选择与可解释性；测试集仍封存。
+> 当前进度：**D8 工程化完成**。最终模型 LightGBM（验证 AUC 0.769 / KS 0.428；测试集一次性 AUC 0.803 / KS 0.486），均衡阈值 0.15，A/B/C/D 按验证集分位数分级；`python -m src.predict` 与 Streamlit 演示页可用，11 条测试通过。下一步 D9 报告与答辩材料。
 
 ## 目录结构
 
@@ -59,9 +59,8 @@ pip install -r requirements.txt
 
 ```bash
 python -m src.data --input data/raw/train.csv          # 看数据概况
-python -m src.train --folds 5                          # 训练基线（Dummy + LR）
-python -m src.predict --model models/baseline_lr.joblib \
-    --input data/raw/sample.csv --output reports/pred.csv
+python -m src.evaluate_final                           # 训练最终模型 + 测试集评估
+python -m src.predict --input data/raw/train.csv --output reports/pred.csv
 ```
 
 跑测试：
@@ -84,8 +83,8 @@ python -m unittest discover -s tests -v
 | `src/train_gbm.py` | ✅ LightGBM / XGBoost / 随机森林对比，随机搜索 + 早停 | D5 |
 | `src/compare_models.py` | ✅ 重复 5×3 折 CV、配对 t 检验、RF 搜索、软投票准入 | D6 |
 | `src/evaluate_final.py` | ✅ 阈值扫描 / 风险分级 / SHAP / 错误分析 / 测试集一次性评估 | D7 |
-| `src/predict.py` | ✅ 批量预测 + A/B/C/D 风险分级（默认阈值 0.15） | D8 |
-| `app/streamlit_app.py` | 🟡 页面已搭好，表单字段待替换为真实字段 | D8 |
+| `src/predict.py` | ✅ 真实模型 + 特征名对齐 + A/B/C/D 分级（默认阈值 0.15） | D8 |
+| `app/streamlit_app.py` | ✅ 单条表单（12 个真实字段）+ 批量上传 + 结果下载 | D8 |
 
 ## 基线结果（D4）
 
@@ -155,6 +154,14 @@ python -m unittest discover -s tests -v
 - 测试集一次性评估：AUC **0.8028** / KS **0.4859** / PR-AUC **0.4605** / F1 **0.5009**（t=0.15），通过率 55.0%，通过样本逾期率 **6.05%**（全样本 19.5%）。测试集比验证集高 3 个点，属于这一折偏易，不是调参痕迹——阈值在测试集上没有任何调整。
 - LightGBM 概率没有校准（`class_weight` 让它整体偏高），A/B/C/D 用分位数定义恰好绕开这个问题；报告里说明「分级是相对排序，不是绝对违约概率」。
 - 产出：`reports/figures/14_threshold_cost.png`–`19_test_roc_pr.png`、`reports/tables/{threshold_analysis,risk_grades,shap_top_features,error_cases}.csv`、`reports/tables/final_metrics.json`、`models/final_model_full.joblib`。
+
+## 工程化与演示（D8）
+
+- 预测入口 `python -m src.predict`：默认加载 `models/final_model_full.joblib`；按模型 `feature_name_` 对齐输入列，缺字段补 NaN（LightGBM 原生支持），多余的 `user_id`/`y` 自动忽略。实跑 11,017 行：模型特征 137 个、缺 0 个字段、拒贷 45.9%，A/B/C/D = 691 / 1476 / 3447 / 5403。
+- 演示页面（可选加分项）：`pip install streamlit` 后运行 `streamlit run app/streamlit_app.py`。单条表单 12 个真实字段（年龄、房产、卡等级、金融交易月份/金额、放款金额与笔数、失败还款机构数、申请机构数等），其余字段留空自动按缺失处理；侧边栏可切换阈值，批量上传 CSV 可下载打分结果。
+- 测试：`python -m unittest discover -s tests -v` 共 **11** 条，覆盖分级边界/单调/NaN、概率输出、缺字段补齐、多余列忽略、列序对齐、阈值覆盖、默认阈值取 config、无 `feature_name_` 模型的回退、输入表不被修改。
+- 验收三条命令（全新环境）：`python -m src.data --input data/raw/train.csv` → `python -m src.evaluate_final` → `python -m src.predict --input data/raw/train.csv`；演示页用 Streamlit `AppTest` 无头跑通，0 异常。
+- 产出：`src/predict.py`、`app/streamlit_app.py`、`tests/test_predict.py`。
 
 ## 数据来源
 
