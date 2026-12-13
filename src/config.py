@@ -17,8 +17,8 @@ TABLE_DIR = REPORT_DIR / "tables"
 CONFIG_DIR = ROOT / "configs"
 
 # 标签列与主键列：换数据集时只改这里
-TARGET_COL = "SeriousDlqin2yrs"
-ID_COL = "id"
+TARGET_COL = "y"
+ID_COL = "user_id"
 
 SEED = 42
 TEST_SIZE = 0.15          # 测试集占比

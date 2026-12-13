@@ -45,7 +45,16 @@ def describe(df, target=None):
             print("  提示：正样本 < 10%，属于不平衡数据；禁用 accuracy，主看 AUC / KS / PR-AUC。")
 
     print("\n字段类型：")
-    print(df.dtypes.to_string())
+    num_cols = df.select_dtypes(include="number").columns
+    other_cols = [c for c in df.columns if c not in num_cols]
+    print(f"  数值字段 {len(num_cols)} 个，非数值字段 {len(other_cols)} 个"
+          + (f"（{'、'.join(other_cols)}）" if 0 < len(other_cols) <= 8 else ""))
+
+    miss_cols = int((df.isna().mean() > 0).sum())
+    const_cols = [c for c in df.columns if df[c].nunique(dropna=True) <= 1]
+    print(f"  有缺失的字段 {miss_cols} 个，常量字段 {len(const_cols)} 个"
+          + (f"（{'、'.join(const_cols[:8])}{'…' if len(const_cols) > 8 else ''}）" if const_cols else ""))
+    info.update({"missing_cols": miss_cols, "constant_cols": len(const_cols)})
     print("=" * 64)
     return info
 

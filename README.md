@@ -4,7 +4,7 @@
 
 给定借款人的申请信息与历史还款行为，预测其未来是否发生严重逾期，输出违约概率与 A/B/C/D 风险等级。
 
-> 当前进度：**D0 骨架已就绪**。`src/` 下是可直接运行的基线代码，标了 `TODO(Dx)` 的地方按开发计划逐日填充。
+> 当前进度：**D1 数据已就绪**。`data/raw/` 放好了天池 29157 数据（11,017 行 × 201 列，正样本率 19.46%），字段含义见根目录 `data_dictionary.md`。`src/` 下是可直接运行的基线代码，标了 `TODO(Dx)` 的地方按开发计划逐日填充。
 
 ## 目录结构
 
@@ -35,6 +35,7 @@
 │   └── predict.py            # 批量预测 + 风险分级
 ├── tests/
 │   └── test_predict.py       # 冒烟测试（无需数据）
+├── data_dictionary.md        # D1 数据字典：201 个字段的含义、类型、缺失率
 ├── requirements.txt
 └── README.md
 ```
@@ -42,8 +43,8 @@
 ## 快速开始
 
 ```bash
-# 1. 建虚拟环境（Python 3.10 或 3.11）
-py -3.10 -m venv .venv
+# 1. 建虚拟环境（Python 3.10–3.12，本机用 3.12）
+py -3.12 -m venv .venv
 .venv\Scripts\activate
 
 # 2. 装依赖（慢的话加清华源：-i https://pypi.tuna.tsinghua.edu.cn/simple）
@@ -81,10 +82,12 @@ python -m unittest discover -s tests -v
 
 ## 数据来源
 
-1. **首选**：天池数据集 29157 —— https://tianchi.aliyun.com/dataset/29157
-2. **备选**：UCI Default of Credit Card Clients —— https://archive.ics.uci.edu/dataset/350/default+of+credit+card+clients
+当前数据已就位：天池 29157 的 `train.csv`，11,017 行 × 201 列（`user_id` + `y` + `x_001`–`x_199`），正样本率 19.46%。字段含义与缺失率见 `data_dictionary.md`，数据说明见 `data/README.md`。
 
 换数据集时只改 `src/config.py` 里的 `TARGET_COL` 和 `ID_COL`。
+
+1. **首选**：天池数据集 29157 —— https://tianchi.aliyun.com/dataset/29157
+2. **备选**：UCI Default of Credit Card Clients —— https://archive.ics.uci.edu/dataset/350/default+of+credit+card+clients
 
 ## 实验记录
 
