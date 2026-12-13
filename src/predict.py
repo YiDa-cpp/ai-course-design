@@ -102,7 +102,13 @@ def main():
 
     C.ensure_dirs()
     model = load_model(args.model)
-    df = pd.read_csv(args.input)
+    src = Path(args.input)
+    if not src.exists():
+        raise SystemExit(f"找不到输入文件：{src}")
+    try:
+        df = pd.read_csv(src)
+    except Exception as exc:
+        raise SystemExit(f"读取 CSV 失败：{src}\n{exc}")
     out = predict_frame(model, df, threshold=args.threshold)
     out.to_csv(args.output, index=False, encoding="utf-8-sig")
 
