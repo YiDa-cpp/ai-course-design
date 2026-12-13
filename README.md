@@ -77,6 +77,13 @@ python -m unittest discover -s tests -v
 - 部署到 GitHub Pages：仓库 **Settings → Pages → Source 选 Deploy from a branch**，Branch 选 `main`、目录选 `/ (root)`，保存后访问 `https://YiDa-cpp.github.io/ai-course-design/`
 - 重新生成：`python tools/build_site.py`（会重新读取 `reports/tables/` 的阈值表与指标，保证页面和最新结果一致）
 
+## 课程设计报告
+
+- 正文：`银行信贷逾期预测_课程设计报告.docx`，28 页，按课程模板的十章结构撰写（摘要、绪论、环境与原理、数据与设计、实现、实验、测试、总结、参考文献、附录）。
+- PDF：同名 `.pdf` 为排版预览；提交时若学校要求 PDF，可直接用这一份。
+- 重新生成：`python tools/build_report.py`；图表来自 `reports/figures/`，数值来自 `reports/tables/`，改完实验重跑脚本即可同步。
+- 提交前只需补封面姓名、学号、班级与指导教师。
+
 ## 代码完成度
 
 | 模块 | 状态 | 对应计划 |
