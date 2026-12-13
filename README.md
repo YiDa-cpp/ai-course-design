@@ -4,7 +4,7 @@
 
 给定借款人的申请信息与历史还款行为，预测其未来是否发生严重逾期，输出违约概率与 A/B/C/D 风险等级。
 
-> 当前进度：**D5 集成模型对比完成**。随机森林验证 AUC 0.767 / KS 0.443 领先，LightGBM 调参后 0.765 / 0.418，XGBoost 0.760。下一步 D6 细化调参与模型融合；测试集仍封存。
+> 当前进度：**D6 模型定型完成**。重复交叉验证推翻了 D5 的「随机森林领先」：LightGBM 0.7902 ± 0.0162，显著优于随机森林（p=0.004）；RF+LGBM 融合未达准入，最终模型定为 LightGBM（验证 AUC 0.769 / KS 0.428）。下一步 D7 阈值选择与可解释性；测试集仍封存。
 
 ## 目录结构
 
@@ -31,7 +31,9 @@
 │   ├── data.py               # 读数据 + 打印概况
 │   ├── features.py           # 划分、清洗、预处理 Pipeline
 │   ├── evaluate.py           # AUC / KS / PR-AUC / 阈值分析
-│   ├── train.py              # 基线训练（Dummy / LR）
+│   ├── train.py              # 基线训练（Dummy / LR / 浅层树）
+│   ├── train_gbm.py          # 集成模型对比 + LightGBM 随机搜索
+│   ├── compare_models.py     # 重复 CV、配对检验、RF 搜索、软投票
 │   └── predict.py            # 批量预测 + 风险分级
 ├── tests/
 │   └── test_predict.py       # 冒烟测试（无需数据）
@@ -80,6 +82,7 @@ python -m unittest discover -s tests -v
 | `src/evaluate.py` | ✅ AUC / KS / PR-AUC / 阈值扫描 / 业务成本阈值 | D4 |
 | `src/train.py` | ✅ 基线三件套（Dummy / LR / 决策树），统一评估 | D4 |
 | `src/train_gbm.py` | ✅ LightGBM / XGBoost / 随机森林对比，随机搜索 + 早停 | D5 |
+| `src/compare_models.py` | ✅ 重复 5×3 折 CV、配对 t 检验、RF 搜索、软投票准入 | D6 |
 | `src/predict.py` | ✅ 批量预测 + A/B/C/D 风险分级 | D8 |
 | `app/streamlit_app.py` | 🟡 页面已搭好，表单字段待替换为真实字段 | D8 |
 
@@ -111,6 +114,25 @@ python -m unittest discover -s tests -v
 - 调参把 LightGBM 从 0.754 抬到 0.765（+1.1 个点），最佳参数：`num_leaves=63, learning_rate=0.02, min_child_samples=200, colsample_bytree=0.6, subsample=0.8, reg_lambda=20`，早停得到 396 棵树。
 - 差距在噪声范围内：训练集只有 7.7k 行，验证集 1.6k 行，AUC 差 0.002 没有统计意义，D6 会用重复交叉验证复核。
 - 产出：`reports/tables/gbm_metrics.json`、`reports/tables/experiments.csv`、`reports/figures/12_gbm_roc_pr.png`、`models/lgbm_tuned.joblib`。
+
+## 模型复核与定型（D6）
+
+用 `RepeatedStratifiedKFold(5 折 × 3 次)` 复核 D5 的结论：每个模型 15 个折的 AUC，用配对 t 检验判断差距是否真实；再给随机森林做一轮 12 组搜索，最后试两种软投票。
+
+| 模型 | 重复 CV AUC（15 折） | 与 LightGBM 配对 p 值 | 说明 |
+|---|---|---|---|
+| 投票 RF+LGBM | 0.7911 ± 0.0165 | 0.169 | 融合未通过准入 |
+| **LightGBM（D5 调参）** | **0.7902 ± 0.0162** | 基准 | 最终模型 |
+| 投票 LR+LGBM | 0.7873 ± 0.0158 | 0.013 | 不如单模型 |
+| 随机森林（D6 调参） | 0.7863 ± 0.0167 | 0.011 | 搜索没有收益 |
+| 随机森林（D5） | 0.7857 ± 0.0162 | 0.004 | D5 的领先是噪声 |
+
+- D5 里「随机森林领先」经不起重复验证：配对检验 p=0.004，方向反过来，LightGBM 高 0.0045。1.6k 行的单次验证集上 0.002 的差距不能当结论。
+- 随机森林再调参没有收益（0.7857 → 0.7863）：最佳参数 `max_depth=14 / min_samples_leaf=20 / max_features=sqrt / 300 棵`，搜索内 CV 0.7846 反而低于 D5 参数，典型的小数据过拟合波动。
+- RF+LGBM 软投票平均最高（0.7911），但只比单模型高 0.0009、p=0.169；按「Δ ≥ 0.002 且 p < 0.05」的准入规则不保留，避免为了小数点后第四位牺牲可解释性。
+- 最终模型：**LightGBM（D5 调参，396 棵，137 特征）**，验证集 AUC 0.7685 / KS 0.4281。
+- 重复 CV 比单次验证高约 0.02，说明验证集这一折偏难；报告里以重复 CV 为主、验证集为辅，两个口径都写。
+- 产出：`reports/tables/model_comparison.csv`、`reports/tables/model_comparison.json`、`reports/figures/13_repeated_cv.png`、`models/final_model.joblib`。
 
 ## 数据来源
 
