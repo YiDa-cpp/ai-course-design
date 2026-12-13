@@ -4,7 +4,7 @@
 
 给定借款人的申请信息与历史还款行为，预测其未来是否发生严重逾期，输出违约概率与 A/B/C/D 风险等级。
 
-> 当前进度：**D3 特征工程完成**。`notebooks/02_features.ipynb` 已执行：删掉 51 个高缺失字段和 11 个近常量字段后保留 137 个特征，S1–S4 策略对比（最佳 CV AUC 0.783）、WOE/IV、不平衡策略都在里面；`src/features.py` 提供可复用的 Pipeline 与 `WoEEncoder`。D2 的 `01_eda.ipynb` 与基线（3 折 CV AUC 0.751）仍可用。
+> 当前进度：**D4 基线完成**。137 个特征上跑了 Dummy / 逻辑回归 / 浅层决策树，LR 验证集 AUC 0.748、KS 0.399，是当前基线；测试集仍封存。之前的 D3 笔记（特征筛选、WOE/IV、不平衡对比）和 D2 的 `01_eda.ipynb` 都还能直接跑。
 
 ## 目录结构
 
@@ -78,9 +78,21 @@ python -m unittest discover -s tests -v
 | `src/config.py` | ✅ 可运行（改阈值、列名、种子都在这里） | — |
 | `src/features.py` | ✅ 划分 / 清洗 / Pipeline / WOE / IV 全部可用 | D3 |
 | `src/evaluate.py` | ✅ AUC / KS / PR-AUC / 阈值扫描 / 业务成本阈值 | D4 |
-| `src/train.py` | ✅ 基线可运行（真实数据 3 折 CV AUC 0.751，验证集 0.741）；LightGBM / 调参待接入（见文件末尾 TODO） | D4–D6 |
+| `src/train.py` | ✅ 基线三件套（Dummy / LR / 决策树），统一评估 | D4 |
 | `src/predict.py` | ✅ 批量预测 + A/B/C/D 风险分级 | D8 |
 | `app/streamlit_app.py` | 🟡 页面已搭好，表单字段待替换为真实字段 | D8 |
+
+## 基线结果（D4）
+
+137 个特征、7,711 行训练、1,653 行验证，5 折 CV；测试集未动。
+
+| 模型 | CV AUC | 验证 AUC | KS | PR-AUC | F1 / Precision / Recall |
+|---|---|---|---|---|---|
+| Dummy（先验） | 0.5000 ± 0.0000 | 0.5000 | 0.035 | 0.195 | 0 / 0 / 0 |
+| 逻辑回归（balanced） | 0.7657 ± 0.0170 | 0.7481 | 0.399 | 0.382 | 0.465 / 0.365 / 0.640 |
+| 决策树（depth=4） | 0.7437 ± 0.0134 | 0.7280 | 0.388 | 0.349 | 0.460 / 0.328 / 0.770 |
+
+图见 `reports/figures/11_baseline_roc_pr.png`，表见 `reports/tables/baseline_results.csv`。浅层树没有赢过线性模型，说明当前特征与标签的关系以单调/线性为主；D5 的 LightGBM 要验证的是「非线性交互 + 缺失原生处理」能不能把 AUC 再抬一档。
 
 ## 数据来源
 
