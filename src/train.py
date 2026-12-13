@@ -61,7 +61,9 @@ def run(args):
     rows, best_name, best_model, best_auc = [], None, None, -1.0
 
     for name, model in build_baseline_models(num_cols, cat_cols).items():
-        cv_scores = cross_val_score(model, X_tr, y_tr, scoring="roc_auc", cv=cv, n_jobs=-1)
+        # n_jobs=1：本机路径含中文，joblib 的 loky 并行会因路径 ASCII 编码报错；
+        # 基线顺序跑足够快，D5 调参需要并行时把 JOBLIB_TEMP_FOLDER 指到纯英文路径再开多进程。
+        cv_scores = cross_val_score(model, X_tr, y_tr, scoring="roc_auc", cv=cv, n_jobs=1)
         model.fit(X_tr, y_tr)
         prob = model.predict_proba(X_va)[:, 1]
         m = classification_metrics(y_va, prob)

@@ -76,7 +76,7 @@ python -m unittest discover -s tests -v
 | `src/config.py` | ✅ 可运行（改阈值、列名、种子都在这里） | — |
 | `src/features.py` | 🟡 划分与 Pipeline 可用，`basic_clean` 待填；WOE/IV 未实现 | D2–D3 |
 | `src/evaluate.py` | ✅ AUC / KS / PR-AUC / 阈值扫描 / 业务成本阈值 | D4 |
-| `src/train.py` | 🟡 基线可用；LightGBM / 调参待接入（见文件末尾 TODO） | D4–D6 |
+| `src/train.py` | ✅ 基线可运行（真实数据 3 折 CV AUC 0.751，验证集 0.741）；LightGBM / 调参待接入（见文件末尾 TODO） | D4–D6 |
 | `src/predict.py` | ✅ 批量预测 + A/B/C/D 风险分级 | D8 |
 | `app/streamlit_app.py` | 🟡 页面已搭好，表单字段待替换为真实字段 | D8 |
 
@@ -98,3 +98,9 @@ python -m unittest discover -s tests -v
 - **只提交代码**：数据（`data/`、`*.csv`）、模型（`models/`、`*.joblib`）、环境（`.venv/`）、IDE 配置都不进 Git，规则见 `.gitignore`。
 - **测试集只碰一次**：调参和阈值都在验证集完成，D7 才打开测试集。
 - **先划分再 fit**：所有预处理进 Pipeline，禁止全量 fit 后再划分。
+
+## 已知问题
+
+- **中文路径 + joblib 并行**：路径含中文时 `n_jobs=-1` 会让 joblib 的 loky 报 `UnicodeEncodeError`（resource_tracker 用 ASCII 编码路径）。`src/train.py` 已固定 `n_jobs=1`；D5–D6 要并行调参时，先设 `JOBLIB_TEMP_FOLDER=C:\Temp\joblib` 再开多进程。
+- **类别权重让概率偏高**：基线 LR 用了 `class_weight="balanced"`，概率整体偏大（0.3 阈值下 58% 判拒贷），D7 做阈值选择与概率校准后才是业务可用口径。
+- **HTTP 代理/镜像**：本机 pip 直连 pypi 会卡住，装依赖用 `-i https://pypi.tuna.tsinghua.edu.cn/simple`。
