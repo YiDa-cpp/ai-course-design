@@ -26,6 +26,7 @@ data_raw/
 *.xlsx
 *.xls
 !data/raw/字段解释.xlsx
+!reports/tables/*.csv
 *.parquet
 *.feather
 *.zip

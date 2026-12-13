@@ -4,7 +4,7 @@
 
 给定借款人的申请信息与历史还款行为，预测其未来是否发生严重逾期，输出违约概率与 A/B/C/D 风险等级。
 
-> 当前进度：**D1 数据已就绪**。`data/raw/` 放好了天池 29157 数据（11,017 行 × 201 列，正样本率 19.46%），字段含义见根目录 `data_dictionary.md`。`src/` 下是可直接运行的基线代码，标了 `TODO(Dx)` 的地方按开发计划逐日填充。
+> 当前进度：**D2 探索性分析完成**。`notebooks/01_eda.ipynb` 已执行并内嵌 7 张图，缺失、相关性、分箱、类别四组结论见 notebook 末节；基线模型已跑通（3 折 CV AUC 0.751，验证集 0.741）。`src/` 下代码按开发计划逐日填充。
 
 ## 目录结构
 
@@ -72,6 +72,7 @@ python -m unittest discover -s tests -v
 
 | 模块 | 状态 | 对应计划 |
 |---|---|---|
+| `notebooks/01_eda.ipynb` | ✅ 已执行（7 图 + 5 条结论） | D2 |
 | `src/data.py` | ✅ 可运行 | D1 |
 | `src/config.py` | ✅ 可运行（改阈值、列名、种子都在这里） | — |
 | `src/features.py` | 🟡 划分与 Pipeline 可用，`basic_clean` 待填；WOE/IV 未实现 | D2–D3 |
