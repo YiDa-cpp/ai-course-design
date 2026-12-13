@@ -1,0 +1,5 @@
+﻿,3折 CV AUC
+无权重,0.776
+class_weight=balanced,0.7686
+scale_pos_weight,0.7679
+SMOTE,0.7726
