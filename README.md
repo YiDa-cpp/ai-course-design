@@ -4,7 +4,7 @@
 
 给定借款人的申请信息与历史还款行为，预测其未来是否发生严重逾期，输出违约概率与 A/B/C/D 风险等级。
 
-> 当前进度：**D8 工程化完成**。最终模型 LightGBM（验证 AUC 0.769 / KS 0.428；测试集一次性 AUC 0.803 / KS 0.486），均衡阈值 0.15，A/B/C/D 按验证集分位数分级；`python -m src.predict` 与 Streamlit 演示页可用，11 条测试通过。下一步 D9 报告与答辩材料。
+> 当前进度：**D1–D10 全部完成**。最终模型 LightGBM（验证 AUC 0.769 / KS 0.428；测试集一次性 AUC 0.803 / KS 0.486），均衡阈值 0.15，A/B/C/D 按验证集分位数分级；`python -m src.predict`、Streamlit 演示页、静态展示页、课程设计报告与操作手册均已交付，11 条测试通过。
 
 ## 目录结构
 
@@ -83,6 +83,12 @@ python -m unittest discover -s tests -v
 - PDF：同名 `.pdf` 为排版预览；提交时若学校要求 PDF，可直接用这一份。
 - 重新生成：`python tools/build_report.py`；图表来自 `reports/figures/`，数值来自 `reports/tables/`，改完实验重跑脚本即可同步。
 - 提交前只需补封面姓名、学号、班级与指导教师。
+
+## 操作手册
+
+- 正文：`银行信贷逾期预测_操作手册.docx`，11 页，含环境安装、四种使用方式（`index.html` / `app.py` / `app/streamlit_app.py` / `python -m src.predict`）、全流程复现命令、关键参数、产物清单、故障排查与演示流程。
+- PDF：同名 `.pdf` 为排版预览。
+- 重新生成：`python tools/build_manual.py`。
 
 ## 代码完成度
 
@@ -173,6 +179,7 @@ python -m unittest discover -s tests -v
 ## 工程化与演示（D8）
 
 - 预测入口 `python -m src.predict`：默认加载 `models/final_model_full.joblib`；按模型 `feature_name_` 对齐输入列，缺字段补 NaN（LightGBM 原生支持），多余的 `user_id`/`y` 自动忽略。实跑 11,017 行：模型特征 137 个、缺 0 个字段、拒贷 45.9%，A/B/C/D = 691 / 1476 / 3447 / 5403。
+- 单笔实时预测 Demo：根目录 `app.py`（8 个核心字段、中位数补齐 137 特征、阈值 0.15 红绿灯），运行 `streamlit run app.py`。
 - 演示页面（可选加分项）：`pip install streamlit` 后运行 `streamlit run app/streamlit_app.py`。单条表单 12 个真实字段（年龄、房产、卡等级、金融交易月份/金额、放款金额与笔数、失败还款机构数、申请机构数等），其余字段留空自动按缺失处理；侧边栏可切换阈值，批量上传 CSV 可下载打分结果。
 - 测试：`python -m unittest discover -s tests -v` 共 **11** 条，覆盖分级边界/单调/NaN、概率输出、缺字段补齐、多余列忽略、列序对齐、阈值覆盖、默认阈值取 config、无 `feature_name_` 模型的回退、输入表不被修改。
 - 验收三条命令（全新环境）：`python -m src.data --input data/raw/train.csv` → `python -m src.evaluate_final` → `python -m src.predict --input data/raw/train.csv`；演示页用 Streamlit `AppTest` 无头跑通，0 异常。
