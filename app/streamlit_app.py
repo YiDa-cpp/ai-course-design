@@ -5,8 +5,9 @@
     streamlit run app/streamlit_app.py
 
 页面读取 models/final_model_full.joblib（没有则依次退到 final_model、baseline_lr），
-按训练特征名对齐，表单里没填的字段按缺失值处理（LightGBM 原生支持）。
+按训练特征名对齐，表单里没填的字段按缺失值处理（树模型原生支持）。
 """
+import json
 import sys
 from pathlib import Path
 
@@ -20,7 +21,12 @@ from src.predict import default_model_path, load_model, model_features, predict_
 
 st.set_page_config(page_title="信贷逾期预测 Demo", page_icon="💳", layout="wide")
 st.title("银行贷款逾期预测 Demo")
-st.caption("LightGBM（137 特征）+ 业务阈值 · 人工智能课程设计")
+_metrics_path = C.TABLE_DIR / "final_metrics.json"
+try:
+    _model_label = json.loads(_metrics_path.read_text(encoding="utf-8")).get("final_model", "最终模型")
+except Exception:  # noqa: BLE001
+    _model_label = "最终模型"
+st.caption(f"{_model_label} · 原始特征 + 领域衍生特征 · 业务阈值 · 人工智能课程设计")
 
 model_path = default_model_path()
 if not model_path.exists():
@@ -33,7 +39,7 @@ st.caption(f"模型：`{model_path.name}`　｜　特征数 {n_feat}　｜　默
 
 threshold = st.sidebar.slider(
     "判定阈值", 0.02, 0.90, float(C.DECISION_THRESHOLD), 0.01,
-    help="0.07 = 保守（坏账≤5%，通过率低）；0.15 = 均衡；0.29 = 激进。",
+    help="阈值越低越宽松（拒贷更少、通过率更高）；默认值为验证集上期望成本最低的均衡阈值。",
 )
 
 tab1, tab2 = st.tabs(["单条预测", "批量上传"])
@@ -57,7 +63,7 @@ with tab1:
         apply_cnt = c2.number_input("30 天内申请贷款机构数（x_188）", 0, 30, 2)
         bank_cards = c3.number_input("全国股份制商业银行卡片数（x_035）", 0, 50, 2)
 
-        st.caption("其余 120+ 个字段留空即可：模型按缺失值处理，不会报错。")
+        st.caption("其余原始字段留空即可：模型按缺失值处理，领域衍生特征由已填字段逐行计算，不会报错。")
         submitted = st.form_submit_button("开始预测", type="primary")
 
     if submitted:

@@ -1,19 +1,27 @@
 # -*- coding: utf-8 -*-
-"""D6 模型复核与融合：重复交叉验证、随机森林调参、软投票。
+"""D6 模型复核与融合：在领域特征集上重复交叉验证、配对检验、软投票。
 
-用法：
-    python -m src.compare_models            # 全部流程（约 4–6 分钟）
-    python -m src.compare_models --quick    # 跳过随机森林搜索，只做重复 CV
+用法（仓库根目录）：
+    python -m src.compare_models            # 全部流程（约 10–15 分钟，单进程）
+    python -m src.compare_models --quick    # 快速模式：跳过多种子/融合候选
 
-结论落点：
-- 用 RepeatedStratifiedKFold(5×3) 复核 D5 的「随机森林 vs LightGBM」，给出配对 t 检验；
-- 随机森林再做一轮小范围搜索；
-- 试 LR + LightGBM 软投票，只有稳定提升才保留；
-- 选出的最终模型存 models/final_model.joblib，测试集不动。
+流程与落点：
+1. 同一组重复 5×3 折（15 折）上复核 6 个候选：
+   - 旧版基线：LightGBM 原参数 + 137 个筛选原始特征（v1 口径）
+   - 原参数 + 领域特征（拆解“特征工程”的贡献）
+   - 调参 LightGBM + 领域特征（D5 搜索结果，拆解“调参”的贡献）
+   - 调参 XGBoost + 领域特征（第二家族）
+   - 多随机种子平均 LightGBM（3 个种子）
+   - LGBM + XGB 软投票融合
+2. 与最佳单模型做配对 t 检验；融合/多种子只有在平均 AUC 提升 ≥ 0.002 且 p < 0.05 时采纳，
+   否则保留最佳单模型（避免“为了融合而融合”）。
+3. 选出的最终模型只在训练集上训练，存 models/final_model.joblib；验证集用于阈值选择，
+   测试集直到 evaluate_final 才打开一次。
 """
 import argparse
 import json
 import time
+from collections import OrderedDict
 from datetime import datetime
 
 import joblib
@@ -25,76 +33,60 @@ import numpy as np
 import pandas as pd
 from lightgbm import LGBMClassifier
 from scipy.stats import ttest_rel
-from sklearn.ensemble import RandomForestClassifier, VotingClassifier
-from sklearn.impute import SimpleImputer
-from sklearn.linear_model import LogisticRegression
-from sklearn.model_selection import (
-    RandomizedSearchCV,
-    RepeatedStratifiedKFold,
-    StratifiedKFold,
-    cross_val_score,
-)
-from sklearn.pipeline import Pipeline
+from sklearn.ensemble import VotingClassifier
+from sklearn.model_selection import RepeatedStratifiedKFold, cross_val_score
+from xgboost import XGBClassifier
 
 from . import config as C
 from .data import load_raw
+from .ensemble import SEEDS, SeedAveragedClassifier
 from .evaluate import classification_metrics
-from .features import build_preprocessor, infer_columns, select_feature_columns, split_data, split_xy
+from .feature_engineering import fit_feature_set, transform_feature_set
+from .features import select_feature_columns, split_data, split_xy
 
 plt.rcParams["font.sans-serif"] = ["Microsoft YaHei", "SimHei", "DejaVu Sans"]
 plt.rcParams["axes.unicode_minus"] = False
 
 SEED = C.SEED
-N_JOBS = 1
+N_JOBS = 1  # 本机路径含中文，loky 并行会因 GBK 编码失败；统一单进程
 
-LGBM_PARAMS = dict(
-    num_leaves=63,
-    learning_rate=0.02,
-    min_child_samples=200,
-    colsample_bytree=0.6,
-    subsample=0.8,
-    subsample_freq=1,
-    reg_lambda=20.0,
-    n_estimators=396,
-    random_state=SEED,
-    n_jobs=N_JOBS,
-    verbose=-1,
+# D5 调参结果的兜底默认值；若 reports/tables/tuning_*.json 存在则以搜索结果为准
+LGBM_TUNED_DEFAULT = dict(
+    num_leaves=31, learning_rate=0.01, min_child_samples=100, colsample_bytree=0.6,
+    subsample=0.7, subsample_freq=1, reg_lambda=10.0, reg_alpha=0.1, n_estimators=600,
 )
-
-RF_PARAMS = dict(
-    n_estimators=400,
-    max_depth=10,
-    min_samples_leaf=20,
-    random_state=SEED,
-    n_jobs=N_JOBS,
+XGB_TUNED_DEFAULT = dict(
+    max_depth=5, learning_rate=0.015, n_estimators=700, subsample=0.7, colsample_bytree=0.5,
+    min_child_weight=10.0, reg_lambda=50.0, reg_alpha=0.0, gamma=0.5,
+)
+# v1 最终模型参数（137 特征、无领域特征）
+LGBM_OLD = dict(
+    num_leaves=63, learning_rate=0.02, min_child_samples=200, colsample_bytree=0.6,
+    subsample=0.8, subsample_freq=1, reg_lambda=20.0, n_estimators=396,
 )
 
 
-def make_lr(X):
-    num_cols, cat_cols = infer_columns(X)
-    return Pipeline(
-        [
-            ("prep", build_preprocessor(num_cols, cat_cols, scale=True)),
-            (
-                "clf",
-                LogisticRegression(max_iter=2000, class_weight="balanced", random_state=SEED),
-            ),
-        ]
+def load_best_params(name, fallback):
+    path = C.TABLE_DIR / f"tuning_{name}.json"
+    if path.exists():
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            params = data.get("best_params") or {}
+            return {**fallback, **params}
+        except Exception:
+            return dict(fallback)
+    return dict(fallback)
+
+
+def make_lgbm(params):
+    return LGBMClassifier(**params, random_state=SEED, n_jobs=N_JOBS, verbose=-1)
+
+
+def make_xgb(params):
+    return XGBClassifier(
+        **params, random_state=SEED, n_jobs=N_JOBS, eval_metric="auc", tree_method="hist",
+        verbosity=0,
     )
-
-
-def make_rf(**kwargs):
-    params = {**RF_PARAMS, **kwargs}
-    return Pipeline(
-        [
-            ("imputer", SimpleImputer(strategy="median")),
-            ("model", RandomForestClassifier(**params)),
-        ]
-    )
-
-
-def make_lgbm():
-    return LGBMClassifier(**LGBM_PARAMS)
 
 
 def repeated_scores(model, X, y):
@@ -102,7 +94,7 @@ def repeated_scores(model, X, y):
     return cross_val_score(model, X, y, cv=cv, scoring="roc_auc", n_jobs=N_JOBS)
 
 
-def summarize(name, scores, ref=None):
+def summarize(name, scores, ref=None, note=""):
     row = {
         "模型": name,
         "平均AUC": float(np.mean(scores)),
@@ -110,38 +102,17 @@ def summarize(name, scores, ref=None):
         "最小": float(np.min(scores)),
         "最大": float(np.max(scores)),
         "折数": len(scores),
+        "说明": note,
     }
     if ref is not None:
         stat, p = ttest_rel(scores, ref)
-        row["p值(vs 基准)"] = float(p)
+        row["p值(vs 最佳单模型)"] = float(p)
     return row
-
-
-def tune_rf(X, y, n_iter=15):
-    space = {
-        "model__n_estimators": [300, 500, 800],
-        "model__max_depth": [6, 10, 14, None],
-        "model__min_samples_leaf": [5, 10, 20, 50],
-        "model__max_features": ["sqrt", "log2", 0.3],
-    }
-    search = RandomizedSearchCV(
-        make_rf(),
-        param_distributions=space,
-        n_iter=n_iter,
-        scoring="roc_auc",
-        cv=StratifiedKFold(n_splits=3, shuffle=True, random_state=SEED),
-        random_state=SEED,
-        n_jobs=N_JOBS,
-        refit=True,
-        verbose=0,
-    )
-    search.fit(X, y)
-    return search
 
 
 def plot_scores(rows, path):
     df = pd.DataFrame(rows).sort_values("平均AUC")
-    fig, ax = plt.subplots(figsize=(8.2, 0.9 * len(df) + 1.6))
+    fig, ax = plt.subplots(figsize=(8.6, 0.82 * len(df) + 1.7))
     y_pos = np.arange(len(df))
     ax.barh(y_pos, df["平均AUC"], xerr=df["标准差"], color="#4C78A8", alpha=0.85,
             error_kw=dict(ecolor="#333333", capsize=3, lw=1))
@@ -160,99 +131,129 @@ def plot_scores(rows, path):
     plt.close(fig)
 
 
+FUSION_MARKERS = ("投票", "多种子")
+
+
+def is_fusion(name):
+    return any(k in name for k in FUSION_MARKERS)
+
+
 def main():
-    ap = argparse.ArgumentParser(description="D6 模型复核与融合")
-    ap.add_argument("--quick", action="store_true", help="跳过随机森林搜索")
-    ap.add_argument("--rf-iter", type=int, default=15)
+    ap = argparse.ArgumentParser(description="D6 模型复核与融合（领域特征版）")
+    ap.add_argument("--quick", action="store_true", help="跳过多种子/软投票候选")
     args = ap.parse_args()
 
     C.ensure_dirs()
     t0 = time.time()
     df = load_raw()
     train_df, valid_df, _ = split_data(df)
-    X_tr, y_tr = split_xy(train_df)
-    X_va, y_va = split_xy(valid_df)
-    keep = select_feature_columns(X_tr)
-    X_tr, X_va = X_tr[keep], X_va[keep]
+    X_tr_raw, y_tr = split_xy(train_df)
+    X_va_raw, y_va = split_xy(valid_df)
+
+    keep137 = select_feature_columns(X_tr_raw)
+    X137_tr = X_tr_raw[keep137]
+    keep, X_tr = fit_feature_set(X_tr_raw)
+    X_va = transform_feature_set(X_va_raw, keep)
+    n_raw = sum(1 for c in keep if not c.startswith("fe_"))
+    n_domain = len(keep) - n_raw
+    pd.DataFrame(
+        {"特征": keep, "类型": ["领域衍生" if c.startswith("fe_") else "原始" for c in keep]}
+    ).to_csv(C.TABLE_DIR / "feature_list.csv", index=False, encoding="utf-8-sig")
+
+    lgbm_params = load_best_params("lgbm", LGBM_TUNED_DEFAULT)
+    xgb_params = load_best_params("xgb", XGB_TUNED_DEFAULT)
 
     print("=" * 64)
-    print(f"训练 {len(X_tr):,} 行 / 验证 {len(X_va):,} 行 / 特征 {X_tr.shape[1]} 列")
+    print(f"训练 {len(X_tr):,} 行 / 验证 {len(X_va):,} 行 / 入模特征 {X_tr.shape[1]}"
+          f"（原始 {n_raw} + 领域 {n_domain}）")
+    print("LGBM 参数：" + json.dumps(lgbm_params, ensure_ascii=False))
+    print("XGB  参数：" + json.dumps(xgb_params, ensure_ascii=False))
 
-    # ---------- 1. 重复 CV：D5 的两位主角 ----------
-    print("\n[1/4] 重复 5×3 折交叉验证 ...")
-    lgbm_scores = repeated_scores(make_lgbm(), X_tr, y_tr)
-    rf_scores = repeated_scores(make_rf(), X_tr, y_tr)
-    print(f"LightGBM    {lgbm_scores.mean():.4f} ± {lgbm_scores.std():.4f}")
-    print(f"随机森林     {rf_scores.mean():.4f} ± {rf_scores.std():.4f}")
-    stat, p = ttest_rel(rf_scores, lgbm_scores)
-    print(f"配对 t 检验：差值 {np.mean(rf_scores - lgbm_scores):+.4f}，p = {p:.4f}")
-
-    rows = [summarize("LightGBM(D5 调参)", lgbm_scores), summarize("随机森林(D5)", rf_scores, lgbm_scores)]
-    score_map = {"LightGBM(D5 调参)": lgbm_scores, "随机森林(D5)": rf_scores}
-
-    # ---------- 2. 随机森林再调一轮 ----------
-    if args.quick:
-        rf_best = make_rf()
-        rf_best_scores = rf_scores
-    else:
-        print(f"\n[2/4] 随机森林随机搜索（{args.rf_iter} 组 × 3 折）...")
-        search = tune_rf(X_tr, y_tr, n_iter=args.rf_iter)
-        rf_best = search.best_estimator_
-        print("最佳参数：" + json.dumps(search.best_params_, ensure_ascii=False))
-        print(f"搜索内 CV AUC {search.best_score_:.4f}")
-        rf_best_scores = repeated_scores(rf_best, X_tr, y_tr)
-        print(f"随机森林(调参) {rf_best_scores.mean():.4f} ± {rf_best_scores.std():.4f}")
-        rows.append(summarize("随机森林(调参)", rf_best_scores, lgbm_scores))
-        score_map["随机森林(调参)"] = rf_best_scores
-
-    # ---------- 3. 软投票 ----------
-    print("\n[3/4] 软投票：LR + LightGBM / 随机森林 + LightGBM ...")
-    votes = {
-        "投票 LR+LGBM": VotingClassifier(
-            [("lr", make_lr(X_tr)), ("lgbm", make_lgbm())],
-            voting="soft",
-            n_jobs=N_JOBS,
-        ),
-        "投票 RF+LGBM": VotingClassifier(
-            [("rf", rf_best), ("lgbm", make_lgbm())],
-            voting="soft",
-            n_jobs=N_JOBS,
-        ),
-    }
-    vote_scores = {}
-    for name, model in votes.items():
-        scores = repeated_scores(model, X_tr, y_tr)
-        vote_scores[name] = scores
-        score_map[name] = scores
-        rows.append(summarize(name, scores, lgbm_scores))
-        print(f"{name:<12} {scores.mean():.4f} ± {scores.std():.4f}")
-
-    # ---------- 4. 选型与落盘 ----------
-    print("\n[4/4] 选型 ...")
-    table = pd.DataFrame(rows).sort_values("平均AUC", ascending=False).reset_index(drop=True)
-    best_name = table.loc[0, "模型"]
-    candidates = {"LightGBM(D5 调参)": make_lgbm(), "随机森林(D5)": make_rf()}
+    # ---------- 候选模型 ----------
+    candidates = OrderedDict(
+        [
+            ("旧版基线: LightGBM(137特征)", (make_lgbm(LGBM_OLD), X137_tr, "v1 口径：无领域特征")),
+            ("LightGBM(原参数+领域特征)", (make_lgbm(LGBM_OLD), X_tr, "特征工程增益")),
+            ("LightGBM(调参+领域特征)", (make_lgbm(lgbm_params), X_tr, "特征工程+调参")),
+            ("XGBoost(调参+领域特征)", (make_xgb(xgb_params), X_tr, "第二模型家族")),
+        ]
+    )
     if not args.quick:
-        candidates["随机森林(调参)"] = rf_best
-    candidates.update(votes)
+        candidates["多随机种子LightGBM"] = (
+            SeedAveragedClassifier(make_lgbm(lgbm_params), seeds=SEEDS),
+            X_tr,
+            f"{len(SEEDS)} 个随机种子概率平均",
+        )
+        candidates["软投票: LGBM+XGB"] = (
+            VotingClassifier(
+                [
+                    ("lgbm", make_lgbm(lgbm_params)),
+                    ("xgb", make_xgb(xgb_params)),
+                ],
+                voting="soft",
+                n_jobs=N_JOBS,
+            ),
+            X_tr,
+            "等权概率平均",
+        )
 
-    # 融合准入规则：必须比最好的单模型高 0.002 以上，且配对检验 p < 0.05
-    fuse_delta, fuse_p = None, None
-    if best_name.startswith("投票"):
-        singles = table[~table["模型"].str.startswith("投票")]
-        single_name = singles.iloc[0]["模型"]
-        fuse_delta = float(np.mean(score_map[best_name] - score_map[single_name]))
-        fuse_p = float(ttest_rel(score_map[best_name], score_map[single_name])[1])
-        if fuse_delta < 0.002 or fuse_p >= 0.05:
-            print(
-                f"融合未通过准入（相对 {single_name}：Δ={fuse_delta:+.4f}，p={fuse_p:.3f}），"
-                "改用单模型"
+    scores = {}
+    print("\n[1/3] 重复 5×3 折交叉验证（15 折，同一组折）...")
+    for name, (model, X, _note) in candidates.items():
+        t1 = time.time()
+        s = repeated_scores(model, X, y_tr)
+        scores[name] = s
+        print(f"{name:<28} {s.mean():.4f} ± {s.std():.4f}  ({time.time() - t1:.0f}s)", flush=True)
+
+    # ---------- 选型 ----------
+    print("\n[2/3] 选型与融合准入 ...")
+    single_names = [n for n in candidates if not is_fusion(n)]
+    best_single = max(single_names, key=lambda n: scores[n].mean())
+    best_single_scores = scores[best_single]
+
+    fusion_name = None
+    fusion_delta = fusion_p = None
+    fusion_candidates = [n for n in candidates if is_fusion(n)]
+    if fusion_candidates:
+        cand = max(fusion_candidates, key=lambda n: scores[n].mean())
+        fusion_delta = float(np.mean(scores[cand] - best_single_scores))
+        fusion_p = float(ttest_rel(scores[cand], best_single_scores)[1])
+        print(f"最佳单模型：{best_single}（{best_single_scores.mean():.4f}）")
+        print(f"最佳融合候选：{cand}（{scores[cand].mean():.4f}）；Δ={fusion_delta:+.4f}，p={fusion_p:.4f}")
+        if fusion_delta >= 0.002 and fusion_p < 0.05:
+            fusion_name = cand
+            print("融合通过准入（Δ≥0.002 且 p<0.05），采用融合模型。")
+        else:
+            print("融合未通过准入（需 Δ≥0.002 且 p<0.05），保留最佳单模型。")
+    best_name = fusion_name or best_single
+
+    rows = []
+    for name in candidates:
+        rows.append(
+            summarize(
+                name,
+                scores[name],
+                ref=None if name == best_name else best_single_scores,
+                note=candidates[name][2],
             )
-            best_name = single_name
+        )
+    table = pd.DataFrame(rows).sort_values("平均AUC", ascending=False).reset_index(drop=True)
 
-    best_model = candidates[best_name]
-
-    best_model.fit(X_tr, y_tr)
+    # ---------- 拟合最终模型 ----------
+    print("\n[3/3] 拟合最终模型（仅训练集）...")
+    best_model, best_X = None, None
+    if best_name == "软投票: LGBM+XGB" or best_name.startswith("软投票"):
+        best_model = VotingClassifier(
+            [("lgbm", make_lgbm(lgbm_params)), ("xgb", make_xgb(xgb_params))],
+            voting="soft", n_jobs=N_JOBS,
+        )
+        best_X = X_tr
+    else:
+        for name, (model, X, _note) in candidates.items():
+            if name == best_name:
+                best_model, best_X = model, X
+                break
+    best_model.fit(best_X, y_tr)
     prob = best_model.predict_proba(X_va)[:, 1]
     metrics = classification_metrics(y_va, prob)
     print(f"最终模型：{best_name}，验证 AUC {metrics['auc']:.4f} / KS {metrics['ks']:.4f}")
@@ -261,18 +262,56 @@ def main():
     plot_scores(table.to_dict("records"), C.FIGURE_DIR / "13_repeated_cv.png")
     joblib.dump(best_model, C.MODEL_DIR / "final_model.joblib")
 
+    best_scores = scores[best_name]
+    highlights = [
+        {
+            "name": r["模型"],
+            "mean": float(r["平均AUC"]),
+            "std": float(r["标准差"]),
+            "note": r["说明"],
+        }
+        for r in rows
+    ]
+    highlights.sort(key=lambda h: -h["mean"])
+
+    tuning_info = {}
+    for key in ("lgbm", "xgb"):
+        p = C.TABLE_DIR / f"tuning_{key}.json"
+        if p.exists():
+            try:
+                d = json.loads(p.read_text(encoding="utf-8"))
+                tuning_info[key] = {
+                    "n_trials": d.get("n_trials"),
+                    "best_cv3_auc": d.get("best_cv3_auc"),
+                    "best_params": d.get("best_params"),
+                }
+            except Exception:
+                pass
+
     with open(C.TABLE_DIR / "model_comparison.json", "w", encoding="utf-8") as f:
         json.dump(
             {
                 "generated_at": datetime.now().isoformat(timespec="seconds"),
                 "features": int(X_tr.shape[1]),
-                "lgbm_vs_rf_pvalue": float(p),
-                "mean_diff_rf_minus_lgbm": float(np.mean(rf_scores - lgbm_scores)),
-                "fusion_delta_vs_best_single": fuse_delta,
-                "fusion_pvalue": fuse_p,
+                "n_raw_features": int(n_raw),
+                "n_domain_features": int(n_domain),
+                "feature_set": f"筛选原始特征 {n_raw} + 领域衍生 {n_domain}",
                 "best_model": best_name,
+                "best_single_model": best_single,
+                "cv_mean": float(best_scores.mean()),
+                "cv_std": float(best_scores.std()),
+                "fusion_candidate": fusion_name or (
+                    max(fusion_candidates, key=lambda n: scores[n].mean()) if fusion_candidates else None
+                ),
+                "fusion_delta_vs_best_single": fusion_delta,
+                "fusion_pvalue": fusion_p,
+                "fusion_accepted": bool(fusion_name),
+                "highlights": highlights,
+                "scores": {k: float(v.mean()) for k, v in scores.items()},
                 "valid_metrics": metrics,
-                "scores": {r["模型"]: float(r["平均AUC"]) for r in rows},
+                "lgbm_params": lgbm_params,
+                "xgb_params": xgb_params,
+                "tuning": tuning_info,
             },
             f,
             ensure_ascii=False,
@@ -283,12 +322,12 @@ def main():
     today = datetime.now().strftime("%Y-%m-%d")
     exp = [
         {
-            "实验ID": f"E{5+i:02d}",
+            "实验ID": f"E{6 + i:02d}",
             "日期": today,
             "数据版本": "train.csv 11017×201",
-            "特征版本": f"D3/{X_tr.shape[1]}列",
+            "特征版本": "v1/137列" if "138" in r["模型"] or "137" in r["模型"] else f"D3.5/{X_tr.shape[1]}列",
             "模型": r["模型"],
-            "关键参数": "repeated 5x3" if "投票" in r["模型"] else "D6 复核",
+            "关键参数": "repeated 5x3",
             "CV AUC": round(r["平均AUC"], 4),
             "验证 AUC": round(metrics["auc"], 4) if r["模型"] == best_name else "",
             "KS": round(metrics["ks"], 4) if r["模型"] == best_name else "",

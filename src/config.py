@@ -24,15 +24,15 @@ SEED = 42
 TEST_SIZE = 0.15          # 测试集占比
 VALID_SIZE = 0.15         # 验证集占比（相对原始数据）
 
-# 概率 → 风险等级（D7 验证集分位数：A 前 5%、B 5–20%、C 20–50%、D 50%）
-RISK_THRESHOLDS = {"A": 0.527, "B": 0.353, "C": 0.123}
+# 概率 → 风险等级（D7 验证集分位数：A 前 5%、B 5–20%、C 20–50%、D 50%；由 evaluate_final 写入）
+RISK_THRESHOLDS = {"A": 0.519, "B": 0.344, "C": 0.124}
 
 # 业务成本：漏判一个坏客户（FN）记 5，误拒一个好客户（FP）记 1
 COST_FN = 5.0
 COST_FP = 1.0
 
-# 业务判定阈值（D7 均衡点，验证集成本最低）；predict.py 的默认值
-DECISION_THRESHOLD = 0.15
+# 业务判定阈值（D7 均衡点，验证集成本最低：5:1 成本下 t=0.13）；predict.py 的默认值
+DECISION_THRESHOLD = 0.13
 
 
 def ensure_dirs():

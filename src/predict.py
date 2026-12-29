@@ -16,6 +16,8 @@ from pathlib import Path
 import pandas as pd
 
 from . import config as C
+from .feature_engineering import DOMAIN_PREFIX, add_domain_features
+from .ensemble import model_feature_names
 
 DEFAULT_MODELS = ("final_model_full.joblib", "final_model.joblib", "baseline_lr.joblib")
 
@@ -61,13 +63,14 @@ def model_features(model):
         return list(model.feature_names_in_)
     if hasattr(model, "steps") and model.steps:
         return model_features(model.steps[-1][1])
-    return None
+    return model_feature_names(model)
 
 
 def predict_frame(model, df, threshold=None):
     """给 DataFrame 打分，返回带 probability / risk_grade / decision 的新表。
 
-    特征按模型训练时的列名对齐；输入缺少的字段补 NaN（LightGBM 原生支持缺失）。
+    若模型使用领域衍生特征（fe_ 前缀），先按原始字段自动计算衍生特征；
+    特征按模型训练时的列名对齐，输入缺少的字段补 NaN（LightGBM 原生支持缺失）。
     """
     threshold = C.DECISION_THRESHOLD if threshold is None else float(threshold)
 
@@ -77,6 +80,11 @@ def predict_frame(model, df, threshold=None):
     feats = model_features(model)
     missing = []
     if feats:
+        need_domain = any(c.startswith(DOMAIN_PREFIX) for c in feats) or any(
+            c.startswith(DOMAIN_PREFIX) for c in X.columns
+        )
+        if need_domain:
+            X = add_domain_features(X)
         missing = [c for c in feats if c not in X.columns]
         X = X.reindex(columns=feats)
 

@@ -1,30 +1,129 @@
 {
-  "generated_at": "2026-12-13T17:39:51",
-  "features": 137,
-  "lgbm_vs_rf_pvalue": 0.00444413976891,
-  "mean_diff_rf_minus_lgbm": -0.0045418396698376036,
-  "fusion_delta_vs_best_single": 0.000881446027976751,
-  "fusion_pvalue": 0.16900946510037007,
-  "best_model": "LightGBM(D5 调参)",
+  "generated_at": "2026-12-29T20:24:33",
+  "features": 210,
+  "n_raw_features": 137,
+  "n_domain_features": 73,
+  "feature_set": "筛选原始特征 137 + 领域衍生 73",
+  "best_model": "XGBoost(调参+领域特征)",
+  "best_single_model": "XGBoost(调参+领域特征)",
+  "cv_mean": 0.7943407319313436,
+  "cv_std": 0.015463519157011805,
+  "fusion_candidate": "软投票: LGBM+XGB",
+  "fusion_delta_vs_best_single": 0.0004826310934001802,
+  "fusion_pvalue": 0.23575587735583953,
+  "fusion_accepted": false,
+  "highlights": [
+    {
+      "name": "软投票: LGBM+XGB",
+      "mean": 0.7948233630247439,
+      "std": 0.015632849132073995,
+      "note": "等权概率平均"
+    },
+    {
+      "name": "XGBoost(调参+领域特征)",
+      "mean": 0.7943407319313436,
+      "std": 0.015463519157011805,
+      "note": "第二模型家族"
+    },
+    {
+      "name": "多随机种子LightGBM",
+      "mean": 0.7940809017886098,
+      "std": 0.015385302798102591,
+      "note": "5 个随机种子概率平均"
+    },
+    {
+      "name": "LightGBM(原参数+领域特征)",
+      "mean": 0.7938045836789799,
+      "std": 0.01563323933256053,
+      "note": "特征工程增益"
+    },
+    {
+      "name": "LightGBM(调参+领域特征)",
+      "mean": 0.7931691388396959,
+      "std": 0.015844465995741595,
+      "note": "特征工程+调参"
+    },
+    {
+      "name": "旧版基线: LightGBM(137特征)",
+      "mean": 0.7902378653074861,
+      "std": 0.01617977843428511,
+      "note": "v1 口径：无领域特征"
+    }
+  ],
+  "scores": {
+    "旧版基线: LightGBM(137特征)": 0.7902378653074861,
+    "LightGBM(原参数+领域特征)": 0.7938045836789799,
+    "LightGBM(调参+领域特征)": 0.7931691388396959,
+    "XGBoost(调参+领域特征)": 0.7943407319313436,
+    "多随机种子LightGBM": 0.7940809017886098,
+    "软投票: LGBM+XGB": 0.7948233630247439
+  },
   "valid_metrics": {
-    "auc": 0.7685308762383862,
-    "ks": 0.42808844048513467,
-    "pr_auc": 0.41093763088237056,
+    "auc": 0.7725079448040283,
+    "ks": 0.4476739573757181,
+    "pr_auc": 0.4135459749182631,
     "threshold": 0.5,
-    "f1": 0.2545454545454545,
-    "precision": 0.4745762711864407,
-    "recall": 0.17391304347826086,
-    "tp": 56,
+    "f1": 0.23853211009174313,
+    "precision": 0.45614035087719296,
+    "recall": 0.16149068322981366,
+    "tp": 52,
     "fp": 62,
-    "fn": 266,
+    "fn": 270,
     "tn": 1269,
     "positive_rate": 0.19479733817301875
   },
-  "scores": {
-    "LightGBM(D5 调参)": 0.7902378653074861,
-    "随机森林(D5)": 0.7856960256376486,
-    "随机森林(调参)": 0.7863240135814417,
-    "投票 LR+LGBM": 0.7872777563300627,
-    "投票 RF+LGBM": 0.7911193113354629
+  "lgbm_params": {
+    "num_leaves": 31,
+    "learning_rate": 0.03,
+    "min_child_samples": 100,
+    "colsample_bytree": 0.5,
+    "subsample": 0.8,
+    "subsample_freq": 1,
+    "reg_lambda": 10.0,
+    "reg_alpha": 1.0,
+    "n_estimators": 300
+  },
+  "xgb_params": {
+    "max_depth": 5,
+    "learning_rate": 0.015,
+    "n_estimators": 700,
+    "subsample": 0.7,
+    "colsample_bytree": 0.5,
+    "min_child_weight": 10.0,
+    "reg_lambda": 50.0,
+    "reg_alpha": 0.0,
+    "gamma": 0.5
+  },
+  "tuning": {
+    "lgbm": {
+      "n_trials": 40,
+      "best_cv3_auc": 0.7893358291909361,
+      "best_params": {
+        "num_leaves": 31,
+        "learning_rate": 0.03,
+        "min_child_samples": 100,
+        "colsample_bytree": 0.5,
+        "subsample": 0.8,
+        "subsample_freq": 1,
+        "reg_lambda": 10.0,
+        "reg_alpha": 1.0,
+        "n_estimators": 300
+      }
+    },
+    "xgb": {
+      "n_trials": 30,
+      "best_cv3_auc": 0.7885360585681728,
+      "best_params": {
+        "max_depth": 5,
+        "learning_rate": 0.015,
+        "n_estimators": 700,
+        "subsample": 0.7,
+        "colsample_bytree": 0.5,
+        "min_child_weight": 10.0,
+        "reg_lambda": 50.0,
+        "reg_alpha": 0.0,
+        "gamma": 0.5
+      }
+    }
   }
 }

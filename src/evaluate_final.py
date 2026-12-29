@@ -21,31 +21,18 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import shap
-from lightgbm import LGBMClassifier
+from sklearn.base import clone
 from sklearn.metrics import precision_recall_curve, roc_curve
 
 from . import config as C
 from .data import load_raw
 from .evaluate import classification_metrics
-from .features import select_feature_columns, split_data, split_xy
+from .feature_engineering import FEATURE_DESCRIPTIONS, fit_feature_set, transform_feature_set
+from .features import split_data, split_xy
+from .predict import model_features as model_feature_columns
 
 plt.rcParams["font.sans-serif"] = ["Microsoft YaHei", "SimHei", "DejaVu Sans"]
 plt.rcParams["axes.unicode_minus"] = False
-
-LGBM_PARAMS = dict(
-    num_leaves=63,
-    learning_rate=0.02,
-    min_child_samples=200,
-    colsample_bytree=0.6,
-    subsample=0.8,
-    subsample_freq=1,
-    reg_lambda=20.0,
-    n_estimators=396,
-    random_state=C.SEED,
-    n_jobs=1,
-    verbose=-1,
-)
-
 
 def load_field_meanings():
     """从字段解释 Excel 取变量名 → 含义，用于图表标签。"""
@@ -54,6 +41,42 @@ def load_field_meanings():
         return {str(r["变量名"]).strip(): str(r["变量解释"]).strip() for _, r in df.iterrows()}
     except Exception:
         return {}
+
+
+def shap_member(model):
+    """取用于 SHAP 解释的树模型成员，并给出显示名。
+
+    - 多随机种子集成：取第一个 LightGBM 成员；
+    - 软投票融合：优先取名为 lgbm 的成员，否则取第一个；
+    - 单模型：本体。
+    """
+    if hasattr(model, "models_") and model.models_:
+        return model.models_[0], "多随机种子集成 · 第 1 个 LightGBM 成员"
+    if hasattr(model, "named_estimators_"):
+        est = model.named_estimators_
+        if "lgbm" in est:
+            return est["lgbm"], "软投票融合 · LightGBM 成员"
+        return next(iter(est.values())), "软投票融合 · 第一个成员"
+    return model, "最终模型本体"
+
+
+def top_contributions(sv_row, columns, frame_row, meanings, top_n=8):
+    """单条样本的 top-n SHAP 贡献，供展示页个体解释切换器使用。"""
+    series = pd.Series(np.asarray(sv_row, dtype=float), index=columns)
+    order = series.abs().sort_values(ascending=False).index[:top_n]
+    out = []
+    for name in order:
+        meaning = meanings.get(name) or FEATURE_DESCRIPTIONS.get(name) or name
+        val = frame_row[name]
+        out.append(
+            {
+                "feature": str(name),
+                "meaning": str(meaning),
+                "value": None if pd.isna(val) else float(val),
+                "shap": float(series[name]),
+            }
+        )
+    return out
 
 
 def scan_thresholds(y, prob, cost_fn=C.COST_FN, cost_fp=C.COST_FP):
@@ -206,16 +229,31 @@ def main():
     X_tr, y_tr = split_xy(train_df)
     X_va, y_va = split_xy(valid_df)
     X_te, y_te = split_xy(test_df)
-    keep = select_feature_columns(X_tr)
-    X_tr, X_va, X_te = X_tr[keep], X_va[keep], X_te[keep]
+    keep, X_tr = fit_feature_set(X_tr)
+    X_va = transform_feature_set(X_va, keep)
+    X_te = transform_feature_set(X_te, keep)
+    pd.DataFrame({"特征": keep, "类型": ["领域衍生" if c.startswith("fe_") else "原始" for c in keep]}).to_csv(
+        C.TABLE_DIR / "feature_list.csv", index=False, encoding="utf-8-sig"
+    )
     meanings = load_field_meanings()
-    nice = {c: (f"{c} {meanings[c]}" if meanings.get(c) else c) for c in X_va.columns}
+    nice = {
+        c: (f"{c} {meanings[c] if meanings.get(c) else FEATURE_DESCRIPTIONS.get(c, '')}".strip())
+        for c in X_va.columns
+    }
+    n_raw = sum(1 for c in keep if not c.startswith("fe_"))
+    n_domain = len(keep) - n_raw
 
     print("=" * 64)
-    print(f"训练 {len(X_tr):,} / 验证 {len(X_va):,} / 测试 {len(X_te):,}，特征 {X_tr.shape[1]}")
+    print(
+        f"训练 {len(X_tr):,} / 验证 {len(X_va):,} / 测试 {len(X_te):,}，"
+        f"特征 {X_tr.shape[1]}（原始 {n_raw} + 领域衍生 {n_domain}）"
+    )
 
     # ---------- 1. 验证集上做阈值选择 ----------
-    model = joblib.load(C.MODEL_DIR / "final_model.joblib")  # D6 的 LightGBM，只在训练集上训练
+    model = joblib.load(C.MODEL_DIR / "final_model.joblib")  # D6 选出的最终模型，只在训练集上训练
+    expected = model_feature_columns(model)
+    if expected and list(expected) != list(keep):
+        raise ValueError("final_model.joblib 的特征列与本次特征工程不一致，请先重新运行 src.compare_models")
     prob_va = model.predict_proba(X_va)[:, 1]
     scan = scan_thresholds(y_va.values, prob_va)
     points = pick_points(scan)
@@ -245,23 +283,28 @@ def main():
     rng = np.random.RandomState(C.SEED)
     idx = rng.choice(len(X_va), size=min(500, len(X_va)), replace=False)
     X_sample = X_va.iloc[idx].reset_index(drop=True)
-    explainer = shap.TreeExplainer(model)
+    member, member_note = shap_member(model)
+    explainer = shap.TreeExplainer(member)
     sv = explainer.shap_values(X_sample)
     if isinstance(sv, list):
         sv = sv[1]
+    sv = np.asarray(sv, dtype=float)
+    if sv.ndim == 3:
+        sv = sv[:, :, -1]
     names = [nice[c] for c in X_sample.columns]
     plot_shap_global(sv, names, C.FIGURE_DIR / "16_shap_global.png")
 
     base = explainer.expected_value
     if isinstance(base, (list, np.ndarray)):
         base = float(np.ravel(base)[-1])
+    high_i = int(np.argmax(prob_va[idx]))
+    low_i = int(np.argmin(prob_va[idx]))
     exp_high = shap.Explanation(
-        values=sv[int(np.argmax(prob_va[idx]))],
+        values=sv[high_i],
         base_values=base,
-        data=X_sample.iloc[int(np.argmax(prob_va[idx]))].values,
+        data=X_sample.iloc[high_i].values,
         feature_names=names,
     )
-    low_i = int(np.argmin(prob_va[idx]))
     exp_low = shap.Explanation(
         values=sv[low_i],
         base_values=base,
@@ -271,10 +314,48 @@ def main():
     plot_waterfall(exp_high, C.FIGURE_DIR / "17_shap_waterfall_high.png", "个体 SHAP（log-odds 贡献）：被判 A 档的高风险客户")
     plot_waterfall(exp_low, C.FIGURE_DIR / "18_shap_waterfall_low.png", "个体 SHAP（log-odds 贡献）：被判 D 档的低风险客户")
 
-    imp = pd.DataFrame({"特征": names, "平均|SHAP|": np.abs(sv).mean(axis=0)}).sort_values(
+    # 展示页“个体解释切换器”用的样本集：最高/最低 + 若干分位点
+    prob_sample = prob_va[idx]
+    quant_idx = [int(np.argmin(np.abs(prob_sample - np.quantile(prob_sample, q)))) for q in (0.85, 0.55, 0.25)]
+    demo_indices = []
+    for i in [high_i, *quant_idx, low_i]:
+        if i not in demo_indices:
+            demo_indices.append(i)
+    labels = ["高风险样本（A 档）", "较高风险（85 分位）", "中等风险（55 分位）", "较低风险（25 分位）", "低风险样本（D 档）"]
+    cases = []
+    for label, i in zip(labels, demo_indices):
+        cases.append(
+            {
+                "label": label,
+                "prob": float(prob_sample[i]),
+                "top": top_contributions(sv[i], list(X_sample.columns), X_sample.iloc[i], meanings, top_n=8),
+            }
+        )
+    shap_demo = {
+        "base_value": float(base),
+        "member": member_note,
+        "cases": cases,
+    }
+    with open(C.TABLE_DIR / "shap_demo.json", "w", encoding="utf-8") as f:
+        json.dump(shap_demo, f, ensure_ascii=False, indent=2, default=float)
+
+    mean_abs = np.abs(sv).mean(axis=0)
+    imp = pd.DataFrame({"特征": names, "特征名": list(X_sample.columns), "平均|SHAP|": mean_abs}).sort_values(
         "平均|SHAP|", ascending=False
     )
     imp.to_csv(C.TABLE_DIR / "shap_top_features.csv", index=False, encoding="utf-8-sig")
+
+    # 特征重要性图（图 20）：用平均 |SHAP| 排序 Top15
+    fig, ax = plt.subplots(figsize=(10.2, 6.0))
+    order = imp.head(15).iloc[::-1]
+    colors = ["#0e8f7e" if n.startswith("fe_") else "#1f5fd6" for n in order["特征名"]]
+    ax.barh(order["特征"], order["平均|SHAP|"], color=colors)
+    ax.set_xlabel("平均 |SHAP|（对违约 log-odds 的影响）")
+    ax.set_title("最终模型 Top15 重要特征（青色为领域衍生特征）")
+    ax.grid(axis="x", alpha=0.3)
+    fig.tight_layout()
+    fig.savefig(C.FIGURE_DIR / "20_feature_importance.png", dpi=160)
+    plt.close(fig)
     print("\n[3/5] SHAP Top5：" + "、".join(imp["特征"].head(5)))
 
     # ---------- 4. 错误分析 ----------
@@ -297,16 +378,20 @@ def main():
     print(f"\n[4/5] 错误分析：FP {len(fp)} 条 / FN {len(fn)} 条，已存 error_cases.csv")
 
     # ---------- 5. 训练+验证重训，测试集只评估一次 ----------
-    prod = LGBMClassifier(**LGBM_PARAMS)
+    prod = clone(model)
     prod.fit(pd.concat([X_tr, X_va]), pd.concat([y_tr, y_va]))
     joblib.dump(prod, C.MODEL_DIR / "final_model_full.joblib")
 
     prob_te = prod.predict_proba(X_te)[:, 1]
     m_test = classification_metrics(y_te.values, prob_te, threshold=balanced_t)
+    # 测试集逐样本预测（展示页交互式 ROC / PR 曲线直接读取，避免站点重复推理）
+    pd.DataFrame({"user_id": test_df[C.ID_COL].values, "y": y_te.values, "prob": prob_te}).to_csv(
+        C.TABLE_DIR / "test_predictions.csv", index=False, encoding="utf-8-sig"
+    )
 
     fig, axes = plt.subplots(1, 2, figsize=(11, 4.6))
     fpr, tpr, _ = roc_curve(y_te, prob_te)
-    axes[0].plot(fpr, tpr, color="#4C72B0", lw=1.6, label=f"LightGBM（AUC {m_test['auc']:.3f}）")
+    axes[0].plot(fpr, tpr, color="#4C72B0", lw=1.6, label=f"最终模型（AUC {m_test['auc']:.3f}）")
     axes[0].plot([0, 1], [0, 1], ls="--", color="#999999", lw=1)
     axes[0].set_xlabel("假正率 FPR")
     axes[0].set_ylabel("真正率 TPR")
@@ -331,8 +416,19 @@ def main():
         f"PR-AUC {m_test['pr_auc']:.4f} / F1 {m_test['f1']:.4f}（阈值 {balanced_t:.2f}）"
     )
 
+    mc_note = {}
+    mc_path = C.TABLE_DIR / "model_comparison.json"
+    if mc_path.exists():
+        try:
+            mc_note = json.loads(mc_path.read_text(encoding="utf-8"))
+        except Exception:
+            mc_note = {}
     summary = {
         "generated_at": datetime.now().isoformat(timespec="seconds"),
+        "final_model": mc_note.get("best_model", "最终模型"),
+        "n_features": len(keep),
+        "n_raw_features": n_raw,
+        "n_domain_features": n_domain,
         "thresholds": {k: {kk: float(vv) for kk, vv in v.items()} for k, v in points.items()},
         "balanced_threshold": balanced_t,
         "risk_thresholds": thresholds,
@@ -347,7 +443,7 @@ def main():
         json.dump(summary, f, ensure_ascii=False, indent=2, default=float)
 
     print(f"\n表：threshold_analysis.csv / risk_grades.csv / shap_top_features.csv / error_cases.csv / final_metrics.json")
-    print(f"图：14–19；模型：final_model.joblib / final_model_full.joblib")
+    print(f"图：14–20；模型：final_model.joblib / final_model_full.joblib")
     print(f"总耗时 {time.time()-t0:.0f}s")
 
 

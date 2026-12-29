@@ -359,8 +359,8 @@ para("环境准备 · 实时预测 · 全流程复现 · 问题排查", size=11,
 
 # 封面信息表（无边框）
 info = [
-    ("适用项目", "银行信贷用户逾期预测（LightGBM 集成）"),
-    ("文档版本", "v1.0 · 2026-12-14"),
+    ("适用项目", "银行信贷用户逾期预测（XGBoost + 领域特征工程）"),
+    ("文档版本", "v2.0 · 2026-12-29"),
     ("适用环境", "Windows 10/11 64 位 · Python 3.12 · 纯 CPU"),
     ("配套材料", "课程设计报告、index.html 展示页、app.py 实时预测 Demo"),
 ]
@@ -387,7 +387,7 @@ add_page_break()
 h1("1　手册说明")
 h2("1.1　这本手册解决什么问题")
 para("本手册面向课程设计提交与现场演示，说明如何在本机把「银行信贷逾期预测」项目跑起来、怎么操作三个使用入口（静态展示页、Streamlit 实时预测、命令行批量预测）、如何按阶段重新训练和复现图表，以及遇到常见报错时怎么处理。手册里的命令默认在项目根目录执行：")
-code_block([r"cd C:\Users\34079\Desktop\人工智能大作业"])
+code_block([r"cd D:\HuaweiMoveData\Users\34079\Desktop\人工智能大作业"])
 para("终端用 Windows PowerShell 或 cmd 均可，文中以 PowerShell 为例；两个系统下写法不同的命令会单独注明。")
 
 h2("1.2　软硬件环境")
@@ -402,14 +402,14 @@ make_table(
     ],
     [3.0, 6.6, 6.0],
 )
-para("主要依赖及实测版本：pandas 3.1.2、NumPy 2.5.5、scikit-learn 1.10.0、LightGBM 4.7.0、XGBoost 3.4.1、SHAP 0.54.1、imbalanced-learn 0.14.2、Matplotlib 3.11.2、Seaborn 0.13.2、Streamlit 1.68.0，完整列表见 `requirements.txt`。", first_indent=True, size=9.5)
+para("主要依赖及实测版本：pandas 3.1.2、NumPy 2.5.5、scikit-learn 1.10.0、LightGBM 4.7.0、XGBoost 3.4.1（最终模型）、SHAP 0.54.1、imbalanced-learn 0.14.2、Matplotlib 3.11.2、Seaborn 0.13.2、Streamlit 1.68.0，完整列表见 `requirements.txt`。浏览器端模型对拍还需要 Node.js（仅开发验证用）。", first_indent=True, size=9.5)
 
 h2("1.3　入口速览：什么场景用哪个")
 make_table(
     ["场景", "入口", "一句话说明"],
     [
-        ["答辩/评审快速展示", "`index.html`", "双击打开的一页式网页，含结论、图表与可拖动阈值滑块，不需要 Python"],
-        ["现场单笔实时预测", "`app.py`", "Streamlit 页面，只填 8 个业务字段，出概率 + A/B/C/D 档 + 风险解释"],
+        ["答辩/评审快速展示", "`index.html`", "双击打开的一页式网页，含结论、图表、可拖动阈值滑块，并在浏览器内嵌入真实模型做离线模拟"],
+        ["现场单笔实时预测", "`app.py`", "Streamlit 页面，只填 11 个业务字段，出概率 + A/B/C/D 档 + 风险解释 + 单特征 SHAP"],
         ["单条 + 批量上传演示", "`app/streamlit_app.py`", "Streamlit 完整版：12 个字段的表单 + CSV 批量上传与结果下载"],
         ["批量打分 / 接脚本", "`src.predict`", "命令行读取 CSV，在末尾追加 probability / risk_grade / decision 三列"],
         ["从零训练与复现", "`src.*` 各脚本", "数据概况 → 基线 → 集成 → 复核 → 最终评估，按第 4 章顺序执行"],
@@ -417,7 +417,7 @@ make_table(
     [4.0, 4.4, 7.2],
 )
 callout([
-    "三种展示入口读的是同一份最终模型与同一套阈值：默认阈值 0.15（均衡档），风险等级 A≥0.527、B≥0.353、C≥0.123、D<0.123。",
+    "三种展示入口读的是同一份最终模型（XGBoost，210 特征）与同一套阈值：默认阈值 0.13（均衡档），风险等级 A≥0.519、B≥0.344、C≥0.124、D<0.124。",
     "模型输出的概率未做校准，只用于排序和分档，不能直接当作“真实违约率”对外承诺。",
 ])
 
@@ -427,7 +427,7 @@ para("项目目录已经带好 `.venv` 虚拟环境和训练好的模型；如�
 
 h2("2.1　激活虚拟环境")
 code_block([
-    r"cd C:\Users\34079\Desktop\人工智能大作业",
+    r"cd D:\HuaweiMoveData\Users\34079\Desktop\人工智能大作业",
     r".venv\Scripts\activate",
 ], "PowerShell（激活成功后提示符前会出现 (.venv)）")
 para("如果提示「无法加载 Activate.ps1，因为在此系统上禁止运行脚本」，在同一个窗口执行下面的命令后再激活：", first_indent=True)
@@ -450,8 +450,8 @@ para("数据文件不进 Git，换机器后需要单独拷过来，目录结构�
 code_block([
     r"data\raw\train.csv          11,017 行 × 201 列（必需，批量预测/训练用）",
     r"data\raw\字段解释.xlsx      字段含义表（仅生成数据字典时用）",
-    r"models\final_model_full.joblib   最终模型（必需，约 1.1 MB）",
-    r"reports\tables\feature_list.csv  137 个入模特征清单（必需）",
+    r"models\final_model_full.joblib   最终模型（必需，约 1.4 MB）",
+    r"reports\tables\feature_list.csv  210 个入模特征清单（必需）",
     r"reports\tables\threshold_analysis.csv  阈值扫描结果（index.html 滑块用）",
 ])
 para("最终模型与阈值、图表已经随仓库提供；只有重新训练或补数据时才需要重跑第 4 章的脚本。")
@@ -467,7 +467,7 @@ make_table(
     [
         ["src.data", "样本数 11,017、字段数 201、重复行 0、正样本率 19.4608%、有缺失字段 161 个、常量字段 1 个（x_012）", "几秒"],
         ["unittest", "`Ran 11 tests ... OK`（风险分级、特征对齐、阈值判定、空值/异常输入等）", "1–2 秒"],
-        ["src.predict", "读取 11,017 行，输出 reports/pred.csv；默认阈值 0.15 下拒贷 5,053 条（45.86%）", "十几秒"],
+        ["src.predict", "读取 11,017 行，输出 reports/pred.csv；默认阈值 0.13 下拒贷 5,421 条（49.21%）", "十几秒"],
     ],
     [3.2, 9.6, 2.6],
 )
@@ -478,19 +478,20 @@ h2("3.1　方式一：直接打开一页式展示页（推荐答辩使用）")
 para("仓库根目录的 `index.html` 是自包含的单文件网页：图表已经按相对路径引用 `reports/figures/`，阈值滑块的数据内嵌在页面里，不需要联网、不需要启动 Python。在资源管理器中双击即可，或在终端执行：", first_indent=True)
 code_block([r"start index.html"])
 para("页面从上到下依次是：概览 KPI、数据（缺失/相关/分箱）、方法（D1–D8 路线与特征策略）、结果（模型对比与测试集）、阈值决策（滑块联动）、可解释（SHAP）、演示入口、结论与局限。顶部导航会随滚动高亮当前章节。")
+para("展示页内置了一个导出到浏览器的真实 XGBoost 模型（`reports/tables/web_model.json` 730 KB，纯 JavaScript 推理），因此在「演示入口」章节可以离线拖动 11 个字段实时看概率变化，不需要启动 Python；页面上的 ROC/PR 曲线也由测试集真实预测结果绘制。", first_indent=True)
 para("若要部署为在线网址：把仓库推到 GitHub 后，进入 Settings → Pages，Branch 选 `main`、目录选 `/ (root)` 保存，随后访问 `https://YiDa-cpp.github.io/ai-course-design/`。改了图表或指标后，用下面的命令重新生成页面：", first_indent=True)
 code_block([r"python tools/build_site.py"])
 
 h2("3.2　方式二：Streamlit 单笔实时预测（app.py）")
-para("根目录 `app.py` 是面向演示的精简页面：左侧只填 8 个业务含义直观的字段，右侧输出逾期概率、A/B/C/D 风险等级、红绿灯与文字解释。启动后浏览器会自动打开 http://localhost:8501：", first_indent=True)
+para("根目录 `app.py` 是面向演示的精简页面：左侧只填 11 个业务含义直观的字段，右侧输出逾期概率、A/B/C/D 风险等级、红绿灯、文字解释与单特征 SHAP 贡献。启动后浏览器会自动打开 http://localhost:8501：", first_indent=True)
 code_block([
     r"streamlit run app.py",
     r"# 8501 被占用时换端口：",
     r"streamlit run app.py --server.port 8502",
 ])
 h3("操作步骤")
-para("① 在左侧逐项调整 8 个字段（默认值取自训练集中位数）；② 点击「🚀 开始预测」；③ 右侧查看概率卡片、档位徽章、四色风险灯与业务解释；④ 往下看「输入特征与样本对比」表，确认本次输入与样本中位数的差异；⑤ 演示结束后在终端按 Ctrl+C 停止服务。", first_indent=True)
-h3("8 个输入字段说明")
+para("① 在左侧逐项调整 11 个字段（默认值取自训练集中位数）；② 点击「🚀 开始预测」；③ 右侧查看概率卡片、档位徽章、四色风险灯与业务解释；④ 往下看「输入特征与样本对比」表，确认本次输入与样本中位数的差异；⑤ 演示结束后在终端按 Ctrl+C 停止服务。", first_indent=True)
+h3("11 个输入字段说明")
 make_table(
     ["字段", "业务含义", "控件与默认值", "风险方向（EDA 结论）"],
     [
@@ -498,8 +499,11 @@ make_table(
         ["x_152", "近 30 天余额不足失败还款机构数", "滑块 0–6，默认 0", "单调上升：0/1/2/3 家为 16.7%/28.4%/38.8%/53.6%"],
         ["x_139", "近 90 天放款总笔数", "滑块 0–20，默认 1", "越高越危险，5 笔以上属高频借款"],
         ["x_142", "近 180 天放款机构数", "滑块 0–14，默认 1", "越高越危险，机构数越多负债越分散难看清"],
-        ["x_122", "近 6 个月有金融类交易月份数", "滑块 0–6，默认 4", "SHAP 贡献第一；活跃月份多伴随资金周转需求"],
+        ["x_122", "近 6 个月有金融类交易月份数", "滑块 0–6，默认 4", "SHAP 排名第 3；活跃月份多伴随资金周转需求"],
+        ["x_127", "近 6 个月金融类消费金额均值/标准差", "滑块 0–60，默认 8", "SHAP 排名第 4；数值越高历史逾期率越高"],
+        ["x_146", "近 180 天最大单笔放款金额（元）", "数字框 0–300000，默认 0", "SHAP 排名第 5；大额放款意味着负债扩张"],
         ["x_125", "近 6 个月金融类消费金额（元）", "数字框 0–500000，默认 10644", "中位数约 1.06 万元，金额越高需求越旺"],
+        ["x_035", "全国股份制商业银行卡片数", "滑块 0–10，默认 2", "持卡越多授信渠道越分散，负债越难看清"],
         ["x_002", "年龄（岁）", "滑块 18–70，默认 31", "逾期人群略年轻（30.9 对 32.0 岁），区分度有限"],
         ["x_003", "名下是否有房", "复选框，默认无", "有房客户逾期率反而略高（26.6% 对 18.2%），勿单独作拒贷依据"],
     ],
@@ -507,22 +511,22 @@ make_table(
     font_size=9,
 )
 h3("页面背后的三个约定")
-para("（1）其余 129 个入模特征不在页面出现，代码用训练集中位数填充，代表“普通客户”。默认参数下模型输出 18.23%（C 档；按 0.15 阈值判定「拒贷」）——如果用 0 填充，0 在业务上等于“没有任何交易和借款记录”的极端样本，概率会被拉高到 35% 左右（B 档），不利于展示。", first_indent=True)
-para("（2）模型按候选顺序查找：`models/lgbm_credit_model.pkl` → `models/final_model_full.joblib` → `models/final_model.joblib` → `models/lgbm_tuned.joblib`。前两个文件是同一个模型对象（原项目整理时复制了一份别名），换机器时保留其中一个即可。", first_indent=True)
-para("（3）判定阈值 `DECISION_THRESHOLD = 0.15` 写在 `app.py` 顶部；A/B/C/D 分档线 `GRADE_THRESHOLDS` 也相同。改阈值只需要改这两处常量，页面文字会自动同步。想改输入字段，编辑 `FEATURES` 列表（key、标签、控件、范围、默认值、提示）即可。", first_indent=True)
+para("（1）其余 199 个入模特征（137 个原始筛选特征 + 73 个领域特征中的非页面部分）不在页面出现，代码用训练集中位数填充，代表“普通客户”。默认参数下模型输出 21.82%（C 档；按 0.13 阈值判定「拒贷」）——如果用 0 填充，0 在业务上等于“没有任何交易和借款记录”的极端样本，概率会被拉高，不利于展示。", first_indent=True)
+para("（2）模型按候选顺序查找：`models/final_model_full.joblib` → `models/final_model.joblib` → `models/lgbm_credit_model.pkl` → `models/lgbm_tuned.joblib`。前两个是当前 XGBoost 最终模型（全量重训与仅训练集拟合）；后两个是旧版 LightGBM 模型，仅作兜底。", first_indent=True)
+para("（3）判定阈值 `DECISION_THRESHOLD` 与 A/B/C/D 分档线 `GRADE_THRESHOLDS` 已从 `reports/tables/final_metrics.json` 动态读取（当前 0.13；A 0.519 / B 0.344 / C 0.124），页面会自动同步；`src/config.py` 中保留同名兜底常量。想改输入字段，编辑 `FEATURES` 列表（key、标签、控件、范围、默认值、提示）即可，页面会基于全量 210 特征自动派生领域特征。", first_indent=True)
 callout([
-    "实测参考：默认参数概率 18.23%（C 档、拒贷）；只把 x_188 调到 3、x_152 调到 2，概率约 19.8%（仍 C 档）。原因是其余 129 个特征固定在训练集中位数，8 个字段的可调空间有限，这正好用来说明“评分来自全量特征，页面只是简化入口”。",
-    "想现场看到判定翻转，可把阈值临时调到 0.20 以上（0.29 激进档下同一客户变为「通过」）——这正好对应报告里“阈值比模型差异更影响业务结果”的结论。",
+    "实测参考：默认参数概率 21.82%（C 档、拒贷）；只把 x_188 调到 3、x_152 调到 2，概率升到 26.73%（仍 C 档）。原因是其余 199 个特征固定在训练集中位数，11 个字段的可调空间有限，这正好用来说明“评分来自全量特征，页面只是简化入口”。",
+    "想现场看到判定翻转，可把滑块/阈值的对比放到 0.29 激进档：同一客户在 0.29 下变为「通过」——这正好对应报告里“阈值比模型差异更影响业务结果”的结论。",
 ], fill="FFF7E8", border="E0A03C", title="演示技巧")
 
 h2("3.3　方式三：Streamlit 完整版（app/streamlit_app.py）")
-para("`app/streamlit_app.py` 是课程设计原有的完整演示页，提供 12 个字段的单条表单与「批量上传」两个页签，侧边栏可实时切换判定阈值（默认 0.15，范围 0.02–0.90）：", first_indent=True)
+para("`app/streamlit_app.py` 是课程设计原有的完整演示页，提供 12 个字段的单条表单与「批量上传」两个页签，侧边栏可实时切换判定阈值（默认 0.13，范围 0.02–0.90）：", first_indent=True)
 code_block([r"streamlit run app/streamlit_app.py"])
 para("批量上传页签接受与训练集列名一致的 CSV（`user_id`、`y` 可带可不带，多余列自动忽略，缺少的特征列按缺失处理），结果可下载为 CSV。它与 `app.py` 共用同一套模型和阈值，区别是字段更多、支持批量。")
 
 h2("3.4　方式四：命令行批量预测（src.predict）")
 code_block([
-    r"# 默认模型（models/final_model_full.joblib），默认阈值 0.15",
+    r"# 默认模型（models/final_model_full.joblib），默认阈值 0.13",
     r"python -m src.predict --input data/raw/train.csv --output reports/pred.csv",
     r"",
     r"# 指定模型与阈值",
@@ -533,9 +537,9 @@ para("三档阈值口径（验证集，成本按漏判坏客户 : 误拒好客�
 make_table(
     ["档位", "阈值", "通过率", "通过样本坏账率", "召回率", "适用业务偏好"],
     [
-        ["保守", "0.07", "35.0%", "4.84%", "91.3%", "宁可错拒，控制坏账 ≤5%"],
-        ["均衡（默认）", "0.15", "55.3%", "7.44%", "78.9%", "成本最低，放贷与坏账兼顾"],
-        ["激进", "0.29", "73.0%", "11.68%", "56.2%", "尽量放款，容忍坏账 ≤12%"],
+        ["保守", "0.07", "35.3%", "4.45%", "91.9%", "宁可错拒，控制坏账 ≤5%"],
+        ["均衡（默认）", "0.13", "51.0%", "5.93%", "84.5%", "成本最低，放贷与坏账兼顾"],
+        ["激进", "0.29", "73.4%", "11.70%", "55.9%", "尽量放款，容忍坏账 ≤12%"],
     ],
     [2.4, 1.4, 1.8, 3.2, 1.8, 5.0],
 )
@@ -551,17 +555,18 @@ make_table(
         ["D3 特征工程", "`notebooks/02_features.ipynb` 已内嵌执行结果（3 张图）", "—", "feature_list.csv、iv_summary.csv、feature_strategies.csv、woe_lr_compare.csv、imbalance_compare.csv、图 08–10"],
         ["D4 基线模型", "`python -m src.train --folds 5`", "约 1 分钟", "models/baseline_lr.joblib、baseline_metrics.json、baseline_results.csv、图 11"],
         ["D5 集成与调参", "`python -m src.train_gbm --search-iter 20`", "约 9 分钟", "models/lgbm_tuned.joblib、gbm_metrics.json、experiments.csv、图 12"],
-        ["D6 复核与融合", "`python -m src.compare_models`（`--quick` 跳过 RF 搜索，约 9 分钟；完整约 20 分钟）", "9–20 分钟", "model_comparison.csv/json、图 13"],
-        ["D7 最终评估", "`python -m src.evaluate_final`", "2–3 分钟", "models/final_model_full.joblib、final_metrics.json、threshold_analysis.csv、risk_grades.csv、shap_top_features.csv、error_cases.csv、图 14–19"],
+        ["D6 复核与融合", "`python -m src.compare_models`（6 个候选重复 5×3 折 + 融合准入，约 10 分钟）", "约 10 分钟", "model_comparison.csv/json、图 13、final_model.joblib（XGBoost）"],
+        ["D7 最终评估", "`python -m src.evaluate_final`", "30 秒", "models/final_model_full.joblib、final_metrics.json、threshold_analysis.csv、risk_grades.csv、shap_top_features.csv、error_cases.csv、图 14–19"],
+        ["导出浏览器模型", "`python tools/export_web_model.py`", "几秒", "reports/tables/web_model.json；可选 `node tools/_verify_web_model.mjs` 对拍"],
         ["D8 测试", "`python -m unittest discover -s tests -v`", "1–2 秒", "11 项测试全部通过"],
-        ["展示页刷新", "`python tools/build_site.py`", "几秒", "重新生成 index.html（阈值滑块数据取自 threshold_analysis.csv）"],
+        ["展示页刷新", "`python tools/build_site.py`", "几秒", "重新生成 index.html（阈值滑块、真实 ROC/PR 曲线与离线模型模拟）"],
         ["课程报告", "`python tools/build_report.py`", "1 分钟", "重新生成 银行信贷逾期预测_课程设计报告.docx"],
         ["架构图", "`python tools/make_arch.py`", "几秒", "reports/figures/20_architecture.png"],
     ],
     [2.7, 6.3, 2.0, 4.6],
     font_size=8.8,
 )
-para("注意两点：① 基线阶段（D4）Dummy、逻辑回归、决策树都统一走 `src/evaluate.py` 的指标口径，不要各写各的；所有预处理（缺失、分箱、缩放、WOE）都封装在 Pipeline 里、只在训练折 fit，避免把验证集信息漏进训练。② D7 的 `evaluate_final` 会刷新最终模型和全部图表，它不依赖 D5/D6 的中间模型文件；只做预测的用户不需要重新跑它。")
+para("注意两点：① 基线阶段（D4）Dummy、逻辑回归、决策树都统一走 `src/evaluate.py` 的指标口径，不要各写各的；所有预处理（缺失、分箱、缩放、WOE）都封装在 Pipeline 里、只在训练折 fit，避免把验证集信息漏进训练。② D7 的 `evaluate_final` 会刷新最终模型和全部图表；最终模型由 D6 选出（D6 产物 `models/final_model.joblib`，README 里说明），只做预测的用户不需要重新跑它。")
 
 # ================= 5 关键参数 =================
 h1("5　关键参数与口径")
@@ -573,25 +578,25 @@ make_table(
         ["`SEED`", "42", "全局随机种子，换种子做稳健性检查"],
         ["`TEST_SIZE` / `VALID_SIZE`", "0.15 / 0.15", "分层划分比例：训练 70%、验证 15%、测试 15%"],
         ["`COST_FN` / `COST_FP`", "5.0 / 1.0", "漏判坏客户（FN）与误拒好客户（FP）的业务成本比"],
-        ["`DECISION_THRESHOLD`", "0.15", "均衡档阈值，`predict` 与两个 Streamlit 页面默认值"],
-        ["`RISK_THRESHOLDS`", "A 0.527 / B 0.353 / C 0.123", "按验证集概率分位数划分：A 前 5%、B 5–20%、C 20–50%、D 后 50%"],
+        ["`DECISION_THRESHOLD`", "0.13", "均衡档阈值，`predict` 与两个 Streamlit 页面默认值（页面另从 final_metrics.json 动态读取）"],
+        ["`RISK_THRESHOLDS`", "A 0.519 / B 0.344 / C 0.124", "按验证集概率分位数划分：A 前 5%、B 5–20%、C 20–50%、D 后 50%"],
     ],
     [4.4, 4.0, 7.2],
 )
-para("三档阈值的业务解释见 3.4 节表；如果要写进报告或答辩，统一采用：「漏判一个坏客户记 5 分、误拒一个好客户记 1 分，在验证集上扫描阈值使期望成本最小」。当前均衡点期望成本最低（825），保守档 920、激进档 970。")
+para("三档阈值的业务解释见 3.4 节表；如果要写进报告或答辩，统一采用：「漏判一个坏客户记 5 分、误拒一个好客户记 1 分，在验证集上扫描阈值使期望成本最小」。当前均衡点期望成本最低（788），保守档 903、激进档 969。")
 
 # ================= 6 产物清单 =================
 h1("6　产物清单")
 make_table(
     ["位置", "内容", "可否直接用于交付"],
     [
-        ["`models/final_model_full.joblib`", "最终 LightGBM 模型 + 预处理 Pipeline（137 特征）", "✅ 预测/演示"],
-        ["`reports/tables/`", "19 个 CSV/JSON：实验记录、特征清单、阈值扫描、分级、SHAP、错误样本等", "✅ 报告素材"],
-        ["`reports/figures/`", "20 张 PNG 图（01–20，均为脚本生成，可重跑）", "✅ 报告/展示页"],
+        ["`models/final_model_full.joblib`", "最终 XGBoost 模型 + 预处理 Pipeline（210 特征：137 原始 + 73 领域）", "✅ 预测/演示"],
+        ["`reports/tables/`", "27 个 CSV/JSON：实验记录、特征清单、阈值扫描、分级、SHAP、错误样本、web_model.json 等", "✅ 报告素材"],
+        ["`reports/figures/`", "21 张 PNG 图（01–20，含特征重要性图，均为脚本生成，可重跑）", "✅ 报告/展示页"],
         ["`data_dictionary.md`", "201 个字段的含义、类型、缺失率与建模约定", "✅ 附录"],
-        ["`index.html`", "一页式静态展示页（含阈值滑块）", "✅ 答辩投屏 / GitHub Pages"],
+        ["`index.html`", "一页式静态展示页（含阈值滑块、真实 ROC/PR 曲线与浏览器内模型模拟）", "✅ 答辩投屏 / GitHub Pages"],
         ["`app.py`、`app/streamlit_app.py`", "单笔实时预测与完整演示页", "✅ 现场演示"],
-        ["`银行信贷逾期预测_课程设计报告.docx/.pdf`", "课程设计报告（28 页，按模板十章结构）", "✅ 提交"],
+        ["`银行信贷逾期预测_课程设计报告.docx/.pdf`", "课程设计报告（按模板十章结构）", "✅ 提交"],
         ["`银行信贷逾期预测_操作手册.docx`", "本文档", "✅ 附录/使用说明"],
         ["`notebooks/`、`src/`、`tests/`、`tools/`", "分析与训练脚本、单元测试、报告/展示页生成脚本", "✅ 代码附录"],
     ],
@@ -622,7 +627,7 @@ make_table(
         ["页面报「找不到模型文件」", "模型文件缺失或不在候选路径", "确认 `models/final_model_full.joblib` 存在；若没有，运行 `python -m src.evaluate_final` 重新生成"],
         ["`FileNotFoundError: data/raw/train.csv`", "数据未随 Git 提交", "把 train.csv 放到 `data/raw/`，字段解释.xlsx 放到同一目录"],
         ["页面报「特征不一致」/ 预测报 feature mismatch", "`feature_list.csv` 与模型不是同一版", "重新运行 `python -m src.evaluate_final` 生成配套模型与特征清单，不要混用旧文件"],
-        ["预测结果几乎全是 D 档 / 全是拒贷", "阈值过高、输入列名写错或大量字段缺失", "检查 CSV 表头是否用 `x_001`… 列名；把 `--threshold` 调到 0.15 或 0.07 对比；用 `src.data` 确认数据正常"],
+        ["预测结果几乎全是 D 档 / 全是拒贷", "阈值过高、输入列名写错或大量字段缺失", "检查 CSV 表头是否用 `x_001`… 列名；把 `--threshold` 调到 0.13 或 0.07 对比；用 `src.data` 确认数据正常"],
         ["CSV 第 2 行起有默认值 / 列全空", "用 Excel 打开或保存过 CSV 后格式被改", "用 WPS/Excel 打开时选 UTF-8 并不要保存回 CSV；预测输出统一用 `utf-8-sig` 编码"],
         ["`UnicodeEncodeError`（joblib loky）", "中文路径导致并行子进程编码异常", "代码里已把交叉验证 `n_jobs` 设为 1；自己新写的并行脚本也请设 `n_jobs=1` 或用英文路径"],
         ["页面能打开但不显示结果", "没有点击「开始预测」，或预测时报错", "先点按钮；看右侧是否出现红色错误卡片与「查看详细报错」折叠区；按 7.1/7.2 排查"],
@@ -639,10 +644,10 @@ make_table(
     [
         ["环境可用", "`python -m src.data --input data/raw/train.csv`", "打印 11,017 行 × 201 列、正样本率 19.4608%"],
         ["测试通过", "`python -m unittest discover -s tests -v`", "Ran 11 tests … OK"],
-        ["批量预测", "`python -m src.predict --input data/raw/train.csv`", "生成 reports/pred.csv，默认拒贷 45.86%（5,053 条）"],
-        ["最终指标", "`python -m src.evaluate_final` 后看 final_metrics.json", "测试集 AUC 0.8028、KS 0.4859、PR-AUC 0.4605"],
-        ["静态页", "双击 `index.html` 并拖动阈值滑块", "滑块联动通过率/坏账率，图表正常"],
-        ["单笔 Demo", "`streamlit run app.py`，默认参数点预测", "概率约 18.23%（C 档、拒贷），无报错"],
+        ["批量预测", "`python -m src.predict --input data/raw/train.csv`", "生成 reports/pred.csv，默认拒贷 49.21%（5,421 条）"],
+        ["最终指标", "`python -m src.evaluate_final` 后看 final_metrics.json", "测试集 AUC 0.8055、KS 0.4887、PR-AUC 0.4611"],
+        ["静态页", "双击 `index.html` 并拖动阈值滑块", "滑块联动通过率/坏账率，ROC/PR 曲线与离线模型模拟正常"],
+        ["单笔 Demo", "`streamlit run app.py`，默认参数点预测", "概率约 21.82%（C 档、拒贷），无报错"],
         ["完整 Demo", "`streamlit run app/streamlit_app.py`，批量上传 train.csv", "输出带 probability / risk_grade / decision 的 CSV"],
         ["报告与文档", "打开 docx/pdf 检查图表与页码", "28 页报告、数据字典、操作手册齐全"],
     ],
@@ -650,7 +655,7 @@ make_table(
     font_size=8.8,
 )
 h2("8.2　5 分钟演示流程（建议顺序）")
-para("①（30 秒）打开 `index.html`，停在概览页，一句带过“11,017 条、201 列、137 个入模特征、测试集 AUC 0.803”。②（1 分钟）滚到「结果」页讲三件事：D4 基线 → D5 集成 → D6 复核，RF 单次验证集最高但 LightGBM 重复 5×3 折更稳（p=0.0044），软投票只 +0.0009 且不显著，所以最终选 LightGBM。③（1 分钟）在「阈值决策」页拖动滑块：0.07→0.15→0.29，让评审看到通过率 35%→55.3%→73%、坏账率 4.84%→7.44%→11.68%，说清阈值是由 5:1 的漏判/误拒成本比推出来的。④（1.5 分钟）切到 `streamlit run app.py`：默认参数得到 18.23% C 档（拒贷），把 x_188 调到 3、x_152 调到 2，概率升到约 19.8%、解释文字随之变化；再把阈值临时调到 0.29，可以看到判定翻成「通过」。⑤（30 秒）打开 `reports/figures/12_gbm_roc_pr.png` 和 `16_shap_global.png` 收尾：模型看的是“多头借贷 + 还款失败 + 金融活跃”这三类信号，和 EDA、IV 排序一致。")
+para("①（30 秒）打开 `index.html`，停在概览页，一句带过“11,017 条、201 列、210 个入模特征（137 原始 + 73 领域）、测试集 AUC 0.8055”。②（1 分钟）滚到「结果」页讲三件事：D4 基线 → D5 集成 → D6 复核，加入 73 个领域特征后 XGBoost 成为最佳单模型（重复 5×3 折 0.7943，相对旧基线 p=3.5×10⁻⁵），LGBM+XGBoost 软投票只高 0.0005 且不显著（p=0.236），所以最终选 XGBoost。③（1 分钟）在「阈值决策」页拖动滑块：0.07→0.13→0.29，让评审看到通过率 35.3%→51.0%→73.4%、坏账率 4.45%→5.93%→11.70%，说清阈值是由 5:1 的漏判/误拒成本比推出来的。④（1.5 分钟）切到 `streamlit run app.py`：默认参数得到 21.82% C 档（拒贷），把 x_188 调到 3、x_152 调到 2，概率升到 26.73%、单特征 SHAP 解释随之变化；再演示阈值 0.29 下判定翻成「通过」。⑤（30 秒）打开 `reports/figures/12_gbm_roc_pr.png` 和 `16_shap_global.png` 收尾：模型看的是“平均交易金额/放款金额 + 多头借贷 + 还款失败”这几类信号，和 EDA、IV 排序一致。")
 callout([
     "演示时不要在评审面前现场重训（compare_models 就要 20 分钟）；提前把模型、图表、CSV 都生成好，现场只做推理和阈值切换。",
     "遇到极端的演示输入时，先说明“概率未校准，档位是相对风险”；被问到“为什么拒绝这个人”时，用页面解释 + SHAP waterfall 回答，不要说“模型就是这么算的”。",
@@ -660,12 +665,12 @@ callout([
 h1("附录 A　命令速查卡")
 code_block([
     r"# 基础",
-    r"cd C:\Users\34079\Desktop\人工智能大作业",
+    r"cd D:\HuaweiMoveData\Users\34079\Desktop\人工智能大作业",
     r".venv\Scripts\activate",
     r"",
     r"# 一页式展示（无需 Python）",
     r"start index.html",
-    r"streamlit run app.py                      # 单笔实时预测 8 字段",
+    r"streamlit run app.py                      # 单笔实时预测 11 字段",
     r"streamlit run app/streamlit_app.py        # 完整版：单条 + 批量上传",
     r"",
     r"# 批量预测 / 测试",
@@ -679,6 +684,8 @@ code_block([
     r"python -m src.train_gbm --search-iter 20",
     r"python -m src.compare_models",
     r"python -m src.evaluate_final",
+    r"python tools/export_web_model.py",
+    r"node tools/_verify_web_model.mjs          # 可选：浏览器模型与 Python 对拍",
     r"python tools/build_site.py",
     r"python tools/build_report.py",
 ])
@@ -688,14 +695,14 @@ code_block([
     r"├─ data/raw/                 train.csv、字段解释.xlsx（不进 Git）",
     r"├─ models/                   final_model_full.joblib 等 5 个模型文件",
     r"├─ notebooks/                01_eda、02_features、03_models、04_evaluation",
-    r"├─ reports/figures/          01–20 共 20 张图（脚本生成）",
+    r"├─ reports/figures/          01–20 共 21 张 PNG 图（脚本生成）",
     r"├─ reports/tables/           指标 JSON、实验记录、阈值/分级/SHAP 表",
     r"├─ src/                      config / data / features / train / train_gbm /",
     r"│                           compare_models / evaluate / evaluate_final / predict",
     r"├─ app/streamlit_app.py      完整演示页（12 字段 + 批量上传）",
     r"├─ tests/test_predict.py     11 项单元测试",
     r"├─ tools/                    build_site.py、build_report.py、make_arch.py",
-    r"├─ app.py                    Streamlit 单笔实时预测（8 字段）",
+    r"├─ app.py                    Streamlit 单笔实时预测（11 字段）",
     r"├─ index.html                一页式展示页（自适应手机）",
     r"├─ data_dictionary.md        201 个字段的数据字典",
     r"├─ 使用教程.md                精简版命令教程",
