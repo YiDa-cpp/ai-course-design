@@ -20,9 +20,7 @@
 │   └── processed/            # 清洗后的中间数据
 ├── notebooks/
 │   ├── 01_eda.ipynb          # D2 探索性分析
-│   ├── 02_features.ipynb     # D3 特征工程
-│   ├── 03_models.ipynb       # D4–D6 模型对比与调参
-│   └── 04_evaluation.ipynb   # D7 评估、阈值、SHAP
+│   └── 02_features.ipynb     # D3 特征工程
 ├── reports/
 │   ├── figures/              # 报告插图（PNG）
 │   └── tables/               # 指标 JSON、实验记录表
@@ -92,14 +90,14 @@ python -m unittest discover -s tests -v
 ## 课程设计报告
 
 - 正文：`银行信贷逾期预测_课程设计报告.docx`，按课程模板的十章结构撰写（摘要、绪论、环境与原理、数据与设计、实现、实验、测试、总结、参考文献、附录）。
-- PDF：同名 `.pdf` 为排版预览；提交时若学校要求 PDF，可直接用这一份。
+- 仅保留 docx（可编辑，提交前直接补封面信息；不再保留 PDF 副本，如学校要求 PDF 可用 Word 另存为）。
 - 重新生成：`python tools/build_report.py`；图表来自 `reports/figures/`，数值来自 `reports/tables/`，改完实验重跑脚本即可同步。
 - 提交前只需补封面姓名、学号、班级与指导教师。
 
 ## 操作手册
 
 - 正文：`银行信贷逾期预测_操作手册.docx`，含环境安装、四种使用方式（`index.html` / `app.py` / `app/streamlit_app.py` / `python -m src.predict`）、全流程复现命令、关键参数、产物清单、故障排查与演示流程。
-- PDF：同名 `.pdf` 为排版预览。
+- 仅保留 docx（不再保留 PDF 副本）。
 - 重新生成：`python tools/build_manual.py`。
 
 ## 代码完成度

@@ -37,12 +37,10 @@ from src import config as C  # noqa: E402
 from src.ensemble import model_feature_names  # noqa: E402
 from src.feature_engineering import DOMAIN_PREFIX, add_domain_features  # noqa: E402
 
-# 用户指定的模型路径优先（旧模型副本放最后兜底）；同时兼容项目保存的文件名
+# 用户指定的模型路径优先；同时兼容项目保存的文件名
 MODEL_CANDIDATES = [
     BASE_DIR / "models" / "final_model_full.joblib",
     BASE_DIR / "models" / "final_model.joblib",
-    BASE_DIR / "models" / "lgbm_credit_model.pkl",
-    BASE_DIR / "models" / "lgbm_tuned.joblib",
 ]
 FEATURE_CSV = BASE_DIR / "reports" / "tables" / "feature_list.csv"
 TRAIN_CSV = BASE_DIR / "data" / "raw" / "train.csv"

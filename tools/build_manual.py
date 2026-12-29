@@ -512,7 +512,7 @@ make_table(
 )
 h3("页面背后的三个约定")
 para("（1）其余 199 个入模特征（137 个原始筛选特征 + 73 个领域特征中的非页面部分）不在页面出现，代码用训练集中位数填充，代表“普通客户”。默认参数下模型输出 21.82%（C 档；按 0.13 阈值判定「拒贷」）——如果用 0 填充，0 在业务上等于“没有任何交易和借款记录”的极端样本，概率会被拉高，不利于展示。", first_indent=True)
-para("（2）模型按候选顺序查找：`models/final_model_full.joblib` → `models/final_model.joblib` → `models/lgbm_credit_model.pkl` → `models/lgbm_tuned.joblib`。前两个是当前 XGBoost 最终模型（全量重训与仅训练集拟合）；后两个是旧版 LightGBM 模型，仅作兜底。", first_indent=True)
+para("（2）模型按候选顺序查找：`models/final_model_full.joblib` → `models/final_model.joblib`。两者都是当前 XGBoost 最终模型（全量重训与仅训练集拟合）；旧版 LightGBM 模型已清理。", first_indent=True)
 para("（3）判定阈值 `DECISION_THRESHOLD` 与 A/B/C/D 分档线 `GRADE_THRESHOLDS` 已从 `reports/tables/final_metrics.json` 动态读取（当前 0.13；A 0.519 / B 0.344 / C 0.124），页面会自动同步；`src/config.py` 中保留同名兜底常量。想改输入字段，编辑 `FEATURES` 列表（key、标签、控件、范围、默认值、提示）即可，页面会基于全量 210 特征自动派生领域特征。", first_indent=True)
 callout([
     "实测参考：默认参数概率 21.82%（C 档、拒贷）；只把 x_188 调到 3、x_152 调到 2，概率升到 26.73%（仍 C 档）。原因是其余 199 个特征固定在训练集中位数，11 个字段的可调空间有限，这正好用来说明“评分来自全量特征，页面只是简化入口”。",
@@ -596,7 +596,7 @@ make_table(
         ["`data_dictionary.md`", "201 个字段的含义、类型、缺失率与建模约定", "✅ 附录"],
         ["`index.html`", "一页式静态展示页（含阈值滑块、真实 ROC/PR 曲线与浏览器内模型模拟）", "✅ 答辩投屏 / GitHub Pages"],
         ["`app.py`、`app/streamlit_app.py`", "单笔实时预测与完整演示页", "✅ 现场演示"],
-        ["`银行信贷逾期预测_课程设计报告.docx/.pdf`", "课程设计报告（按模板十章结构）", "✅ 提交"],
+        ["`银行信贷逾期预测_课程设计报告.docx`", "课程设计报告（按模板十章结构）", "✅ 提交"],
         ["`银行信贷逾期预测_操作手册.docx`", "本文档", "✅ 附录/使用说明"],
         ["`notebooks/`、`src/`、`tests/`、`tools/`", "分析与训练脚本、单元测试、报告/展示页生成脚本", "✅ 代码附录"],
     ],
@@ -649,7 +649,7 @@ make_table(
         ["静态页", "双击 `index.html` 并拖动阈值滑块", "滑块联动通过率/坏账率，ROC/PR 曲线与离线模型模拟正常"],
         ["单笔 Demo", "`streamlit run app.py`，默认参数点预测", "概率约 21.82%（C 档、拒贷），无报错"],
         ["完整 Demo", "`streamlit run app/streamlit_app.py`，批量上传 train.csv", "输出带 probability / risk_grade / decision 的 CSV"],
-        ["报告与文档", "打开 docx/pdf 检查图表与页码", "28 页报告、数据字典、操作手册齐全"],
+        ["报告与文档", "打开 docx 检查图表与页码", "29 页报告、数据字典、操作手册齐全"],
     ],
     [3.0, 6.4, 6.2],
     font_size=8.8,
@@ -693,8 +693,8 @@ h1("附录 B　项目目录简图")
 code_block([
     r"人工智能大作业/",
     r"├─ data/raw/                 train.csv、字段解释.xlsx（不进 Git）",
-    r"├─ models/                   final_model_full.joblib 等 5 个模型文件",
-    r"├─ notebooks/                01_eda、02_features、03_models、04_evaluation",
+    r"├─ models/                   final_model_full.joblib 等 3 个模型文件（另含 baseline_lr.joblib）",
+    r"├─ notebooks/                01_eda、02_features",
     r"├─ reports/figures/          01–20 共 21 张 PNG 图（脚本生成）",
     r"├─ reports/tables/           指标 JSON、实验记录、阈值/分级/SHAP 表",
     r"├─ src/                      config / data / features / train / train_gbm /",
@@ -706,8 +706,8 @@ code_block([
     r"├─ index.html                一页式展示页（自适应手机）",
     r"├─ data_dictionary.md        201 个字段的数据字典",
     r"├─ 使用教程.md                精简版命令教程",
-    r"├─ 银行信贷逾期预测_课程设计报告.docx/.pdf",
-    r"├─ 银行信贷逾期预测_开发规划.docx/.pdf",
+    r"├─ 银行信贷逾期预测_课程设计报告.docx",
+    r"├─ 银行信贷逾期预测_开发规划.docx",
     r"└─ 银行信贷逾期预测_操作手册.docx",
 ])
 
