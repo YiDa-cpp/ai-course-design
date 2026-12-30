@@ -4,7 +4,7 @@
 
 给定借款人的申请信息与历史还款行为，预测其未来是否发生严重逾期，输出违约概率与 A/B/C/D 风险等级。
 
-> 当前进度：**D1–D10 全部完成**。最终模型 XGBoost（调参 + 73 个领域特征，210 列入模；重复 5×3 折 AUC 0.7943，相对旧版基线 p=3.5×10⁻⁵；测试集一次性 AUC 0.8055 / KS 0.4887），均衡阈值 0.13，A/B/C/D 按验证集分位数（A≥0.519 / B≥0.344 / C≥0.124）分级；`python -m src.predict`、Streamlit 演示页、内置真实模型的静态展示页、课程设计报告与操作手册均已交付，11 条测试通过。
+> 当前进度：**D1–D10 全部完成**。最终模型 XGBoost（调参 + 73 个领域特征，210 列入模；重复 5×3 折 AUC 0.7943，相对旧版基线 p=3.5×10⁻⁵；测试集一次性 AUC 0.8055 / KS 0.4887），均衡阈值 0.13，A/B/C/D 按验证集分位数（A≥0.519 / B≥0.344 / C≥0.124）分级；`python -m src.predict`、**动态 Web 指挥舱（webapp.py）**、Streamlit 演示页、内置真实模型的静态展示页、课程设计报告与操作手册均已交付，11 条测试通过。
 
 ## 目录结构
 
@@ -43,6 +43,8 @@
 │   ├── build_report.py       # 生成课程设计报告 docx
 │   └── build_manual.py       # 生成操作手册 docx
 ├── app.py                    # Streamlit 单笔实时预测（11 字段 + 单特征 SHAP）
+├── webapp.py                 # 动态 Web 服务：实时预测 / SHAP / 测试台 / 阈值实验室 / CSV 批量
+├── webapp.html               # 动态 Web 指挥舱前端（深色风控大屏，fetch 调用 webapp.py）
 ├── start.py                  # 一键启动器（菜单 / 演示 / 自检 / 重跑全流程）
 ├── 启动项目.bat               # Windows 双击入口（等同 python start.py）
 ├── tests/
@@ -89,15 +91,17 @@ python -m unittest discover -s tests -v
 
 不想记命令时，直接双击项目根目录的 **`启动项目.bat`**（或在终端执行 `python start.py`），会弹出菜单：
 
-1. 启动完整演示（推荐）：自动打开 `index.html` 静态展示页，并启动 `app.py`（11 字段 + 单特征 SHAP）
-2. 启动完整演示：静态展示页 + `app/streamlit_app.py`（单条 + 批量上传）
-3. 只打开静态展示页 `index.html`
-4. 重跑完整训练 / 评估 / 文档流程（约 20–30 分钟，会先确认）
-5. 环境与产物自检（关键文件、依赖、单元测试）
+1. **启动动态 Web 指挥舱（推荐）**：`http://127.0.0.1:8600`，实时预测 + SHAP + 真实样本测试台 + 阈值实验室 + CSV 批量打分
+2. 启动完整演示：静态展示页 + `app.py`（11 字段 + 单特征 SHAP）
+3. 启动完整演示：静态展示页 + `app/streamlit_app.py`（单条 + 批量上传）
+4. 只打开静态展示页 `index.html`
+5. 重跑完整训练 / 评估 / 文档流程（约 20–30 分钟，会先确认）
+6. 环境与产物自检（关键文件、依赖、单元测试）
 
 也可以跳过菜单直接传参：
 
 ```bash
+python start.py web                  # 动态 Web 指挥舱（8600 起自动选空闲端口）
 python start.py demo                 # 静态页 + app.py
 python start.py demo --app full      # 静态页 + app/streamlit_app.py
 python start.py site                 # 只打开 index.html
@@ -106,11 +110,22 @@ python start.py full --yes           # 重跑全流程（不询问）
 python start.py check                # 自检
 ```
 
-脚本会自动使用 `.venv` 里的 Python；8501 端口被占用时自动换下一个空闲端口（也可用 `--port` 指定）。启动后在终端按 `Ctrl+C` 或直接关闭窗口即可停止 Streamlit。
+脚本会自动使用 `.venv` 里的 Python；8501（Streamlit）/ 8600（动态 Web）端口被占用时自动换下一个空闲端口（也可用 `--port` 指定）。启动后在终端按 `Ctrl+C` 或直接关闭窗口即可停止服务。
 
 ## 在线展示页
 
-`index.html` 是一页式展示：数据 → 方法 → 结果 → 阈值决策（可拖动滑块）→ 可解释 → 在线试算 → 模型测试台 → 结论。适合答辩时直接投屏，也可以发给老师看。页面内嵌 730 KB 的真实 XGBoost 模型（`reports/tables/web_model.json`）：「在线试算」可套用 4 个真实客户画像或拖动 11 个字段，支持自动演示；「模型测试台」从测试划分中抽 30 条真实样本（正负各 15），现场打分并与真实标签对照，可一键批量统计混淆矩阵；ROC/PR 曲线由测试集真实预测绘制。
+`index.html` 是一页式展示：动态 Web 指挥舱入口 → 数据 → 方法 → 结果 → 阈值决策（可拖动滑块）→ 可解释 → 在线试算 → 模型测试台 → 结论。适合答辩时直接投屏，也可以发给老师看。页面内嵌 730 KB 的真实 XGBoost 模型（`reports/tables/web_model.json`）：「在线试算」可套用 4 个真实客户画像或拖动 11 个字段，支持自动演示；「模型测试台」从测试划分中抽 30 条真实样本（正负各 15），现场打分并与真实标签对照，可一键批量统计混淆矩阵；ROC/PR 曲线由测试集真实预测绘制。
+
+## 动态 Web 指挥舱（推荐演示方式）
+
+`webapp.py` 是一个**标准库实现的本地 HTTP 服务**（无需额外依赖），加载最终 `models/final_model_full.joblib`（210 特征 XGBoost），打开 `webapp.html` 即得到深色实时演示大屏：
+
+- **实时预测**：页面直接调用后端 `/api/predict`，约 70 ms 返回违约概率、A/B/C/D 风险等级、审批建议与 Top8 SHAP 贡献（红推高 / 绿拉低）。
+- **真实样本测试台**：从 30 条测试集样本中抽取（正负各 15），先隐藏标签再揭示，可与线上模型参考概率对拍；支持一键批量测完 30 条。
+- **阈值实验室**：拖动阈值实时看通过率 / 通过样本逾期率 / 召回 / 期望成本（数据来自全量测试点），主预测与测试台同步。
+- **CSV 批量打分**：上传含 199 原始列的 CSV，下载带概率 / 等级 / 决策结果的 CSV。
+- **启动方式**：双击 `启动项目.bat` 选 1，或 `.venv\Scripts\python.exe start.py web`；默认 `http://127.0.0.1:8600`（`--port` 可指定）。
+- 测试步骤与通过标准见 `模型测试指南.md`（第 1 节「动态 Web 指挥舱」），界面与接口说明见 `使用教程.md`。
 
 - 本地查看：双击 `index.html` 即可（不需要装 Python，图片与脚本都在仓库里）
 - 部署到 GitHub Pages：仓库 **Settings → Pages → Source 选 Deploy from a branch**，Branch 选 `main`、目录选 `/ (root)`，保存后访问 `https://YiDa-cpp.github.io/ai-course-design/`
@@ -125,13 +140,13 @@ python start.py check                # 自检
 
 ## 操作手册
 
-- 正文：`银行信贷逾期预测_操作手册.docx`，含环境安装、四种使用方式（`index.html` / `app.py` / `app/streamlit_app.py` / `python -m src.predict`）、全流程复现命令、关键参数、产物清单、故障排查与演示流程。
+- 正文：`银行信贷逾期预测_操作手册.docx`，含环境安装、五种使用方式（**动态 Web 指挥舱 `webapp.py`** / `index.html` / `app.py` / `app/streamlit_app.py` / `python -m src.predict`）、全流程复现命令、关键参数、产物清单、故障排查与演示流程。
 - 仅保留 docx（不再保留 PDF 副本）。
 - 重新生成：`python tools/build_manual.py`。
 
 ## 模型测试指南
 
-- 正文：`模型测试指南.md`，覆盖 11 条单元测试、全量评估口径、5×3 折对比、阈值方案、浏览器内模型对拍（误差 3.66×10⁻⁷）与网页测试台 30 条样本（准确率 80.0%，TP13/FN2/FP4/TN11），以及三种演示入口的验证步骤与通过标准。
+- 正文：`模型测试指南.md`，覆盖动态 Web 指挥舱（实时预测 / 测试台 / 阈值实验室 / CSV 上传的验证步骤）、11 条单元测试、全量评估口径、5×3 折对比、阈值方案、浏览器内模型对拍（误差 3.66×10⁻⁷）与网页测试台 30 条样本（准确率 80.0%，TP13/FN2/FP4/TN11），以及各演示入口的验证步骤与通过标准。
 - 一键自检：`python start.py check`。
 
 ## 代码完成度
@@ -152,6 +167,7 @@ python start.py check                # 自检
 | `src/predict.py` | ✅ 真实模型 + 领域特征派生 + 特征名对齐 + A/B/C/D 分级（默认阈值 0.13） | D8 |
 | `app.py` | ✅ 单条表单（11 个真实字段）+ 单特征 SHAP 解释 | D8 |
 | `app/streamlit_app.py` | ✅ 单条表单（12 个真实字段）+ 批量上传 + 结果下载 | D8 |
+| `webapp.py` / `webapp.html` | ✅ 动态 Web 指挥舱：实时预测 + SHAP + 测试台 + 阈值实验室 + CSV 批量 | D8 增强 |
 
 ## 基线结果（D4）
 
@@ -226,6 +242,7 @@ python start.py check                # 自检
 
 - 预测入口 `python -m src.predict`：默认加载 `models/final_model_full.joblib`；按模型 `feature_name_` 对齐输入列，缺字段补 NaN（XGBoost 原生支持），多余的 `user_id`/`y` 自动忽略，并在推理时自动派生可用原始字段对应的领域特征。实跑 11,017 行：模型特征 210 个、拒贷 49.21%（5,421 条），A/B/C/D = 781 / 1450 / 3307 / 5479。
 - 单笔实时预测 Demo：根目录 `app.py`（11 个核心字段、中位数补齐 210 特征、默认阈值 0.13、单特征 SHAP 解释），运行 `streamlit run app.py`。实测默认参数概率 21.82%（C 档、拒贷）。
+- **动态 Web 指挥舱**：`webapp.py` + `webapp.html`，标准库 HTTP 服务直接加载 `final_model_full.joblib`，实时返回概率 / 等级 / 决策 / Top8 SHAP，并提供真实样本测试台、阈值实验室与 CSV 批量打分；`start.py web` 一键启动到 `http://127.0.0.1:8600`。
 - 演示页面（可选加分项）：`pip install streamlit` 后运行 `streamlit run app/streamlit_app.py`。单条表单 12 个真实字段（年龄、房产、卡等级、金融交易月份/金额、放款金额与笔数、失败还款机构数、申请机构数等），其余字段留空自动按缺失处理；侧边栏可切换阈值，批量上传 CSV 可下载打分结果。
 - 静态展示页：`index.html` 由 `tools/build_site.py` 生成，阈值滑块数据来自 `threshold_analysis.csv`，ROC/PR 曲线来自测试集预测，内置 `web_model.json` 的纯 JavaScript 推理（与 Python 对拍最大误差 3.66×10⁻⁷），可离线演示。
 - 测试：`python -m unittest discover -s tests -v` 共 **11** 条，覆盖分级边界/单调/NaN、概率输出、缺字段补齐、多余列忽略、列序对齐、阈值覆盖、默认阈值取 config、无 `feature_name_` 模型的回退、输入表不被修改、领域特征派生。

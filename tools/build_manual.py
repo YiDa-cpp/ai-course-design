@@ -362,7 +362,7 @@ info = [
     ("适用项目", "银行信贷用户逾期预测（XGBoost + 领域特征工程）"),
     ("文档版本", "v2.0 · 2026-12-29"),
     ("适用环境", "Windows 10/11 64 位 · Python 3.12 · 纯 CPU"),
-    ("配套材料", "课程设计报告、index.html 展示页、app.py 实时预测 Demo"),
+    ("配套材料", "课程设计报告、index.html 展示页、动态 Web 指挥舱（webapp.py）、app.py 实时预测 Demo"),
 ]
 t = doc.add_table(rows=0, cols=2)
 t.alignment = WD_TABLE_ALIGNMENT.CENTER
@@ -408,7 +408,8 @@ h2("1.3　入口速览：什么场景用哪个")
 make_table(
     ["场景", "入口", "一句话说明"],
     [
-        ["答辩/评审快速展示", "`index.html`", "双击打开的一页式网页，含结论、图表、可拖动阈值滑块，并在浏览器内嵌入真实模型做离线模拟"],
+        ["答辩/评审现场演示（推荐）", "`webapp.py` + `webapp.html`", "动态 Web 指挥舱：实时预测 + Top8 SHAP + 真实样本测试台 + 阈值实验室 + CSV 批量"],
+        ["离线展示/投屏备份", "`index.html`", "双击打开的一页式网页，含结论、图表、可拖动阈值滑块，并在浏览器内嵌入真实模型做离线模拟"],
         ["现场单笔实时预测", "`app.py`", "Streamlit 页面，只填 11 个业务字段，出概率 + A/B/C/D 档 + 风险解释 + 单特征 SHAP"],
         ["单条 + 批量上传演示", "`app/streamlit_app.py`", "Streamlit 完整版：12 个字段的表单 + CSV 批量上传与结果下载"],
         ["批量打分 / 接脚本", "`src.predict`", "命令行读取 CSV，在末尾追加 probability / risk_grade / decision 三列"],
@@ -417,7 +418,7 @@ make_table(
     [4.0, 4.4, 7.2],
 )
 callout([
-    "三种展示入口读的是同一份最终模型（XGBoost，210 特征）与同一套阈值：默认阈值 0.13（均衡档），风险等级 A≥0.519、B≥0.344、C≥0.124、D<0.124。",
+    "几种展示入口读的是同一份最终模型（XGBoost，210 特征）与同一套阈值：默认阈值 0.13（均衡档），风险等级 A≥0.519、B≥0.344、C≥0.124、D<0.124。",
     "模型输出的概率未做校准，只用于排序和分档，不能直接当作“真实违约率”对外承诺。",
 ])
 
@@ -475,15 +476,17 @@ make_table(
 h2("2.5　一键启动（推荐，不想记命令时用）")
 para("双击项目根目录的 `启动项目.bat`（或在终端执行 `python start.py`），会弹出菜单：", first_indent=True)
 code_block([
-    r"1. 启动完整演示（推荐）：静态展示页 + app.py（单笔 + SHAP）",
-    r"2. 启动完整演示：静态展示页 + app/streamlit_app.py（单条 + 批量上传）",
-    r"3. 只打开静态展示页 index.html",
-    r"4. 重跑完整训练 / 评估 / 文档流程（约 20–30 分钟）",
-    r"5. 环境与产物自检（关键文件、依赖、单元测试）",
+    r"1. 启动动态 Web 指挥舱（推荐）：http://127.0.0.1:8600（实时预测 + SHAP + 测试台 + 阈值实验室 + CSV）",
+    r"2. 启动完整演示：静态展示页 + app.py（单笔 + SHAP）",
+    r"3. 启动完整演示：静态展示页 + app/streamlit_app.py（单条 + 批量上传）",
+    r"4. 只打开静态展示页 index.html",
+    r"5. 重跑完整训练 / 评估 / 文档流程（约 20–30 分钟）",
+    r"6. 环境与产物自检（关键文件、依赖、单元测试）",
     r"0. 退出",
 ])
-para("脚本会自动使用 `.venv` 里的 Python；8501 端口被占用时自动换下一个空闲端口；按 Ctrl+C 或关闭窗口即可停止 Streamlit。也可跳过菜单直接传参：", first_indent=True)
+para("脚本会自动使用 `.venv` 里的 Python；8600（动态 Web）/ 8501（Streamlit）端口被占用时自动换下一个空闲端口；按 Ctrl+C 或关闭窗口即可停止服务。也可跳过菜单直接传参：", first_indent=True)
 code_block([
+    r"python start.py web                  # 动态 Web 指挥舱 → http://127.0.0.1:8600",
     r"python start.py demo                 # 静态页 + app.py",
     r"python start.py demo --app full      # 静态页 + app/streamlit_app.py",
     r"python start.py site                 # 只打开 index.html",
@@ -493,8 +496,25 @@ code_block([
 ])
 
 # ================= 3 使用方式 =================
-h1("3　四种使用方式")
-h2("3.1　方式一：直接打开一页式展示页（推荐答辩使用）")
+h1("3　五种使用方式")
+h2("3.1　方式一：动态 Web 指挥舱（推荐现场演示）")
+para("`webapp.py` 是仅依赖 Python 标准库的本地 HTTP 服务，`webapp.html` 是深色风控大屏前端。启动器会先做 `/api/health` 健康检查再自动打开浏览器，默认地址 http://127.0.0.1:8600。", first_indent=True)
+code_block([
+    r"python start.py web                     # 推荐；或双击 启动项目.bat 选 1",
+    r"python start.py web --port 8611         # 指定端口",
+])
+para("页面分五个操作区，均可在现场直接演示：", first_indent=True)
+for b in [
+    "实时预测：左侧 4 个画像按钮（优质/边缘/高风险/极高风险，约 4.5% / 31.9% / 46.6% / 63.6%，D/C/B/A 档）一键填充；11 个滑块任意拖动，约 70 毫秒返回概率、等级、审批建议与 Top8 SHAP 贡献（红=推高、绿=拉低）。",
+    "真实样本测试台：点击「抽一条真实客户」→「用模型打分」→「揭示标签」，先隐藏标签再揭示正确/漏判/误拒；点「批量测 30 条」得到准确率 80.0%、TP13/FN2/FP4/TN11。",
+    "阈值实验室：拖动 0.05–0.90 阈值，通过率、通过样本逾期率、召回、期望成本实时变化；拖到 0.30 时通过率约 75.4%、TP 178、成本约 948。",
+    "CSV 批量打分：上传含 199 个原始字段的 CSV（可带 `user_id`），页面显示结果预览，可下载带 probability / risk_grade / decision 的 CSV。",
+    "运行日志：底部记录每次 `/api/predict` 请求的耗时、概率与等级。",
+]:
+    para("• " + b, first_indent=True, size=9.5)
+para("关闭方式：在启动窗口按 Ctrl+C 或直接关闭窗口。完整测试步骤见 `模型测试指南.md` 第 7.1 节。", first_indent=True)
+
+h2("3.2　方式二：直接打开一页式展示页（离线答辩备份）")
 para("仓库根目录的 `index.html` 是自包含的单文件网页：图表已经按相对路径引用 `reports/figures/`，阈值滑块的数据内嵌在页面里，不需要联网、不需要启动 Python。在资源管理器中双击即可，或在终端执行：", first_indent=True)
 code_block([r"start index.html"])
 para("页面从上到下依次是：概览 KPI、数据（缺失/相关/分箱）、方法（D1–D8 路线与特征策略）、结果（模型对比与测试集）、阈值决策（滑块联动）、可解释（SHAP）、在线试算、模型测试台、结论与局限。顶部导航会随滚动高亮当前章节。")
@@ -503,7 +523,7 @@ para("「模型测试台」从测试划分中抽出 30 条真实客户（正负�
 para("若要部署为在线网址：把仓库推到 GitHub 后，进入 Settings → Pages，Branch 选 `main`、目录选 `/ (root)` 保存，随后访问 `https://YiDa-cpp.github.io/ai-course-design/`。改了图表或指标后，用下面的命令重新生成页面：", first_indent=True)
 code_block([r"python tools/build_site.py"])
 
-h2("3.2　方式二：Streamlit 单笔实时预测（app.py）")
+h2("3.3　方式三：Streamlit 单笔实时预测（app.py）")
 para("根目录 `app.py` 是面向演示的精简页面：左侧只填 11 个业务含义直观的字段，右侧输出逾期概率、A/B/C/D 风险等级、红绿灯、文字解释与单特征 SHAP 贡献。启动后浏览器会自动打开 http://localhost:8501：", first_indent=True)
 code_block([
     r"streamlit run app.py",
@@ -541,12 +561,12 @@ callout([
     "想现场看到判定翻转，可把滑块/阈值的对比放到 0.29 激进档：同一客户在 0.29 下变为「通过」——这正好对应报告里“阈值比模型差异更影响业务结果”的结论。",
 ], fill="FFF7E8", border="E0A03C", title="演示技巧")
 
-h2("3.3　方式三：Streamlit 完整版（app/streamlit_app.py）")
+h2("3.4　方式四：Streamlit 完整版（app/streamlit_app.py）")
 para("`app/streamlit_app.py` 是课程设计原有的完整演示页，提供 12 个字段的单条表单与「批量上传」两个页签，侧边栏可实时切换判定阈值（默认 0.13，范围 0.02–0.90）：", first_indent=True)
 code_block([r"streamlit run app/streamlit_app.py"])
 para("批量上传页签接受与训练集列名一致的 CSV（`user_id`、`y` 可带可不带，多余列自动忽略，缺少的特征列按缺失处理），结果可下载为 CSV。它与 `app.py` 共用同一套模型和阈值，区别是字段更多、支持批量。")
 
-h2("3.4　方式四：命令行批量预测（src.predict）")
+h2("3.5　方式五：命令行批量预测（src.predict）")
 code_block([
     r"# 默认模型（models/final_model_full.joblib），默认阈值 0.13",
     r"python -m src.predict --input data/raw/train.csv --output reports/pred.csv",
@@ -617,7 +637,8 @@ make_table(
         ["`reports/figures/`", "21 张 PNG 图（01–20，含特征重要性图，均为脚本生成，可重跑）", "✅ 报告/展示页"],
         ["`data_dictionary.md`", "201 个字段的含义、类型、缺失率与建模约定", "✅ 附录"],
         ["`index.html`", "一页式静态展示页（含阈值滑块、真实 ROC/PR 曲线与浏览器内模型模拟）", "✅ 答辩投屏 / GitHub Pages"],
-        ["`app.py`、`app/streamlit_app.py`", "单笔实时预测与完整演示页", "✅ 现场演示"],
+    ["`webapp.py`、`webapp.html`", "动态 Web 指挥舱：实时预测 / SHAP / 测试台 / 阈值实验室 / CSV", "✅ 推荐现场演示"],
+    ["`app.py`、`app/streamlit_app.py`", "单笔实时预测与完整演示页", "✅ 现场演示"],
         ["`银行信贷逾期预测_课程设计报告.docx`", "课程设计报告（按模板十章结构）", "✅ 提交"],
         ["`银行信贷逾期预测_操作手册.docx`", "本文档", "✅ 附录/使用说明"],
         ["`notebooks/`、`src/`、`tests/`、`tools/`", "分析与训练脚本、单元测试、报告/展示页生成脚本", "✅ 代码附录"],
@@ -671,7 +692,8 @@ make_table(
         ["静态页", "双击 `index.html`，检查阈值滑块、在线试算与自动演示", "滑块联动通过率/坏账率；4 个画像为 4.5% / 31.9% / 46.6% / 63.6%"],
         ["模型测试台", "`index.html` →「模型测试台」→ 一键批量测完 30 条", "准确率 80.0%，TP13 / FN2 / FP4 / TN11，JS 与 Python 误差 < 1e-6"],
         ["测试指南", "查看 `模型测试指南.md` 并按五层方法逐项核对", "单测、全量指标、CV、阈值、交互/批量五层均一致"],
-        ["单笔 Demo", "`streamlit run app.py`，默认参数点预测", "概率约 21.82%（C 档、拒贷），无报错"],
+    ["动态指挥舱", "`python start.py web`，切画像、抽测试样本、拖阈值、传 2 行 CSV", "五区均可用，API 200，批量 30 条 80.0%"],
+    ["单笔 Demo", "`streamlit run app.py`，默认参数点预测", "概率约 21.82%（C 档、拒贷），无报错"],
         ["完整 Demo", "`streamlit run app/streamlit_app.py`，批量上传 train.csv", "输出带 probability / risk_grade / decision 的 CSV"],
         ["报告与文档", "打开 docx 检查图表与页码", "29 页报告、数据字典、操作手册齐全"],
     ],
@@ -679,7 +701,7 @@ make_table(
     font_size=8.8,
 )
 h2("8.2　5 分钟演示流程（建议顺序）")
-para("①（30 秒）打开 `index.html`，停在概览页，一句带过“11,017 条、201 列、210 个入模特征（137 原始 + 73 领域）、测试集 AUC 0.8055”。②（45 秒）滚到「结果」页讲三件事：D4 基线 → D5 集成 → D6 复核，加入 73 个领域特征后 XGBoost 成为最佳单模型（重复 5×3 折 0.7943，相对旧基线 p=3.5×10⁻⁵），LGBM+XGBoost 软投票只高 0.0005 且不显著（p=0.236），所以最终选 XGBoost。③（45 秒）在「阈值决策」页拖动滑块：0.07→0.13→0.29，让评审看到通过率 35.3%→51.0%→73.4%、坏账率 4.45%→5.93%→11.70%，说清阈值是由 5:1 的漏判/误拒成本比推出来的。④（1 分钟）切到「在线试算」：依次点 4 个画像预设（4.5% / 31.9% / 46.6% / 63.6%），再点「▶ 自动演示」轮播，最后拖一个滑块展示单字段 log-odds 贡献。⑤（45 秒）切到「模型测试台」：抽取一条真实客户 → 用模型打分 → 揭示真实标签；再一键批量测完 30 条，展示准确率 80.0%（TP13/FN2/FP4/TN11）与 JS/Python 误差 3.7×10⁻⁷。⑥（45 秒）切到 `streamlit run app.py`：默认参数得到 21.82% C 档（拒贷），把 x_188 调到 3、x_152 调到 2，概率升到 26.73%、单特征 SHAP 解释随之变化。⑦（30 秒）打开 `reports/figures/12_gbm_roc_pr.png` 和 `16_shap_global.png` 收尾：模型看的是“平均交易金额/放款金额 + 多头借贷 + 还款失败”这几类信号，和 EDA、IV 排序一致。")
+para("①（30 秒）执行 `python start.py web` 打开动态 Web 指挥舱（http://127.0.0.1:8600），一句带过“11,017 条、201 列、210 个入模特征（137 原始 + 73 领域）、测试集 AUC 0.8055”。②（1 分钟）在指挥舱依次点「优质客户 / 极高风险客户」画像（4.5% D 档 → 54.5% A 档），拖一个滑块看概率与 Top8 SHAP 贡献实时变化（红推高、绿拉低）。③（45 秒）切到「测试台」：抽一条真实客户 → 用模型打分 → 揭示真实标签；再批量测 30 条（80.0%，TP13/FN2/FP4/TN11）。④（45 秒）在「阈值实验室」拖滑块 0.07→0.13→0.29，说清阈值由 5:1 漏判/误拒成本比推出。⑤（30 秒）上传 2 行 CSV 展示批量打分与下载。⑥（1 分钟）打开 `index.html` 作为离线备份页，讲数据→方法→结果→阈值→可解释。⑦（30 秒）打开 `reports/figures/12_gbm_roc_pr.png` 和 `16_shap_global.png` 收尾：模型看的是“平均交易金额/放款金额 + 多头借贷 + 还款失败”这几类信号，和 EDA、IV 排序一致。")
 callout([
     "演示时不要在评审面前现场重训（compare_models 就要 20 分钟）；提前把模型、图表、CSV 都生成好，现场只做推理和阈值切换。",
     "遇到极端的演示输入时，先说明“概率未校准，档位是相对风险”；被问到“为什么拒绝这个人”时，用页面解释 + SHAP waterfall 回答，不要说“模型就是这么算的”。",
@@ -729,6 +751,8 @@ code_block([
     r"├─ app/streamlit_app.py      完整演示页（12 字段 + 批量上传）",
     r"├─ tests/test_predict.py     11 项单元测试",
     r"├─ tools/                    build_site.py、build_report.py、build_manual.py、export_web_model.py、web_model.js 等",
+    r"├─ webapp.py                动态 Web 指挥舱服务（实时预测/SHAP/测试台/阈值/CSV）",
+    r"├─ webapp.html              动态 Web 指挥舱前端（深色风控大屏）",
     r"├─ app.py                    Streamlit 单笔实时预测（11 字段）",
     r"├─ start.py                  一键启动器（菜单 / 演示 / 自检 / 重跑全流程）",
     r"├─ 启动项目.bat              Windows 双击入口（等同 python start.py）",

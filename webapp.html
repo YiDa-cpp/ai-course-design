@@ -1,0 +1,1011 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RISK ENGINE · 信贷风控指挥舱</title>
+<meta name="description" content="动态信贷风控 Web 应用：实时预测、SHAP 归因、真实样本测试台、阈值实验室与 CSV 批量打分。">
+<style>
+:root{
+  --bg:#05070e; --panel:#0b1220; --panel2:#0f182b; --ink:#e8eefc; --muted:#8ea2c4;
+  --line:rgba(126,160,255,.16); --line2:rgba(255,255,255,.07);
+  --cyan:#38e8c6; --blue:#5b8cff; --red:#ff5c7a; --amber:#ffb454; --violet:#a78bfa;
+  --mono:"Cascadia Mono",Consolas,"SFMono-Regular",monospace;
+  --sans:"Microsoft YaHei","PingFang SC","Segoe UI",system-ui,sans-serif;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans);line-height:1.65;-webkit-font-smoothing:antialiased;overflow-x:hidden}
+#bg-canvas{position:fixed;inset:0;width:100%;height:100%;z-index:0;pointer-events:none;opacity:.55}
+body::before{content:"";position:fixed;inset:0;z-index:0;pointer-events:none;
+  background:
+    radial-gradient(900px 480px at 12% -8%,rgba(91,140,255,.22),transparent 60%),
+    radial-gradient(760px 520px at 96% 4%,rgba(56,232,198,.14),transparent 62%),
+    radial-gradient(700px 500px at 55% 110%,rgba(167,139,250,.10),transparent 65%);}
+.scan{position:fixed;inset:0;z-index:1;pointer-events:none;opacity:.35;
+  background:repeating-linear-gradient(0deg,rgba(255,255,255,.018) 0 1px,transparent 1px 4px)}
+main,.topbar,footer{position:relative;z-index:2}
+.mono{font-family:var(--mono)}
+button{font-family:inherit}
+::selection{background:rgba(56,232,198,.3)}
+
+/* ---------- topbar ---------- */
+.topbar{position:sticky;top:0;z-index:40;display:flex;align-items:center;justify-content:space-between;gap:16px;
+  padding:12px 26px;background:rgba(5,7,14,.82);backdrop-filter:blur(14px);border-bottom:1px solid var(--line2)}
+.brand{display:flex;align-items:center;gap:10px;font-weight:800;letter-spacing:.08em;font-size:15px;white-space:nowrap}
+.brand .mark{width:26px;height:26px;border-radius:8px;display:grid;place-items:center;color:#04110d;font-size:13px;
+  background:linear-gradient(135deg,var(--cyan),var(--blue));box-shadow:0 0 18px rgba(56,232,198,.45)}
+.brand span{color:var(--cyan)}
+.brand em{font-style:normal;color:var(--muted);font-weight:500;letter-spacing:.02em;font-size:12.5px}
+.topbar-right{display:flex;align-items:center;gap:14px;flex-wrap:wrap;justify-content:flex-end}
+.pill{display:inline-flex;align-items:center;gap:7px;font-size:12px;color:#bfe9df;
+  border:1px solid rgba(56,232,198,.35);background:rgba(56,232,198,.08);border-radius:999px;padding:4px 11px;font-weight:600}
+.pill i{width:7px;height:7px;border-radius:50%;background:var(--cyan);box-shadow:0 0 0 0 rgba(56,232,198,.6);animation:pulse 1.8s infinite}
+.pill.err{color:#ffc2cd;border-color:rgba(255,92,122,.45);background:rgba(255,92,122,.1)}
+.pill.err i{background:var(--red);animation:none}
+@keyframes pulse{0%{box-shadow:0 0 0 0 rgba(56,232,198,.55)}70%{box-shadow:0 0 0 9px rgba(56,232,198,0)}100%{box-shadow:0 0 0 0 rgba(56,232,198,0)}}
+.clock{font-size:12px;color:var(--muted)}
+.ghost-link{font-size:12.5px;color:#a9bbdc;text-decoration:none;border:1px solid var(--line);border-radius:9px;padding:5px 11px;transition:.2s}
+.ghost-link:hover{color:#fff;border-color:rgba(56,232,198,.5);background:rgba(56,232,198,.07)}
+
+/* ---------- layout ---------- */
+main{max-width:1480px;margin:0 auto;padding:22px 22px 30px}
+.panel{background:linear-gradient(170deg,rgba(15,24,43,.92),rgba(9,14,26,.94));border:1px solid var(--line);
+  border-radius:18px;padding:18px;box-shadow:0 22px 60px rgba(0,0,0,.42),inset 0 1px 0 rgba(255,255,255,.04);
+  position:relative;overflow:hidden}
+.panel::before{content:"";position:absolute;left:0;right:0;top:0;height:1px;background:linear-gradient(90deg,transparent,rgba(91,140,255,.55),rgba(56,232,198,.5),transparent)}
+.panel-head{display:flex;align-items:center;gap:10px;margin-bottom:12px;flex-wrap:wrap}
+.panel-head h2{font-size:16px;margin:0;letter-spacing:.01em}
+.idx{font-family:var(--mono);font-size:11px;font-weight:700;color:#04110d;background:linear-gradient(135deg,var(--cyan),var(--blue));
+  border-radius:6px;padding:2px 6px}
+.mini{margin-left:auto;font-family:var(--mono);font-size:11.5px;color:var(--muted)}
+.desc{color:var(--muted);font-size:12.5px;margin:0 0 12px}
+.hint{font-size:11.5px;color:var(--muted)}
+
+/* ---------- hero ---------- */
+.hero{display:grid;grid-template-columns:1.25fr .75fr;gap:22px;margin-bottom:22px;align-items:stretch}
+.hero-copy{padding:22px 6px 4px}
+.eyebrow{display:inline-flex;align-items:center;gap:8px;font-size:11.5px;letter-spacing:.12em;text-transform:uppercase;
+  color:#9ee9d9;border:1px solid rgba(56,232,198,.3);background:rgba(56,232,198,.06);padding:4px 12px;border-radius:999px;font-weight:700}
+h1{font-size:clamp(30px,4vw,52px);line-height:1.08;margin:14px 0 12px;letter-spacing:-.01em}
+h1 em{font-style:normal;background:linear-gradient(92deg,#7fb0ff,#38e8c6 55%,#a78bfa);-webkit-background-clip:text;background-clip:text;color:transparent}
+.hero-copy p{color:#a9bbd9;max-width:640px;font-size:14.5px;margin:0}
+.hero-kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:20px}
+.hk{background:rgba(11,18,32,.72);border:1px solid var(--line2);border-radius:13px;padding:11px 13px;position:relative;overflow:hidden}
+.hk::after{content:"";position:absolute;left:0;top:0;bottom:0;width:2px;background:linear-gradient(180deg,var(--blue),var(--cyan))}
+.hk b{display:block;font-family:var(--mono);font-size:22px;line-height:1.15;color:#fff}
+.hk small{display:block;font-size:11px;color:var(--muted);margin-top:3px}
+.hero-model{display:flex;flex-direction:column;justify-content:space-between;gap:8px;min-height:190px}
+.terminal-head{font-family:var(--mono);font-size:11px;color:var(--cyan);letter-spacing:.14em;display:flex;justify-content:space-between}
+.model-info{font-size:12.5px;color:#b9c9e5;line-height:1.9}
+.model-info b{color:#fff;font-family:var(--mono);font-weight:600}
+#kpi-spark{width:100%;height:64px;display:block;border-radius:8px;background:rgba(5,7,14,.5);border:1px solid var(--line2)}
+
+/* ---------- workspace ---------- */
+.workspace{display:grid;grid-template-columns:340px minmax(0,1fr) 350px;gap:18px;align-items:start}
+.col-right{display:grid;gap:18px}
+.presets{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:14px}
+.preset{border:1px solid var(--line);background:rgba(15,24,43,.75);border-radius:11px;padding:8px 10px;cursor:pointer;
+  color:var(--ink);font-size:12.5px;text-align:left;transition:.18s}
+.preset small{display:block;color:var(--muted);font-size:10.5px;margin-top:1px}
+.preset:hover{border-color:var(--cyan);transform:translateY(-1px)}
+.preset.on{border-color:var(--cyan);background:rgba(56,232,198,.12);box-shadow:0 0 0 1px rgba(56,232,198,.35),0 8px 22px rgba(56,232,198,.12)}
+.fields{display:flex;flex-direction:column;gap:9px;max-height:430px;overflow:auto;padding-right:4px}
+.field label{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-size:12px;color:#b9c8e2}
+.field output{font-family:var(--mono);font-size:12.5px;color:var(--cyan);font-weight:700}
+.field input[type=range]{width:100%;accent-color:var(--cyan);height:22px;margin:1px 0 0;cursor:pointer}
+.field-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px;align-items:center}
+
+/* ---------- result ---------- */
+.result-panel{min-height:520px}
+.live-tag{display:inline-flex;align-items:center;gap:6px;margin-left:auto;font-size:11px;font-weight:700;color:var(--cyan);letter-spacing:.12em}
+.live-tag i{width:7px;height:7px;border-radius:50%;background:var(--cyan);animation:pulse 1.8s infinite}
+.score-wrap{display:flex;align-items:center;gap:18px;flex-wrap:wrap}
+.gauge{width:250px;max-width:58%;height:auto;flex:none}
+.g-track{fill:none;stroke:rgba(255,255,255,.08);stroke-width:16;stroke-linecap:round}
+.g-val{fill:none;stroke:var(--cyan);stroke-width:16;stroke-linecap:round;stroke-dasharray:0 100;transition:stroke-dasharray .55s cubic-bezier(.2,.8,.2,1),stroke .3s}
+#gauge-txt{fill:#fff;font-family:var(--mono);font-size:30px;font-weight:700;text-anchor:middle}
+#gauge-sub{fill:#8ea2c4;font-size:11px;text-anchor:middle}
+.score-side{flex:1;min-width:170px}
+.grade-row{display:flex;align-items:baseline;gap:10px}
+.grade{font-family:var(--mono);font-size:56px;font-weight:800;line-height:1}
+.grade-label{font-size:12.5px;color:var(--muted)}
+.decision{display:inline-block;margin-top:8px;padding:5px 16px;border-radius:10px;font-weight:800;font-size:15px;letter-spacing:.06em}
+.decision.pass{color:#043026;background:linear-gradient(135deg,#38e8c6,#6ef0ff)}
+.decision.reject{color:#3a0712;background:linear-gradient(135deg,#ff7a93,#ffb454)}
+.score-meta{display:flex;gap:14px;flex-wrap:wrap;margin-top:12px;font-size:11.5px;color:var(--muted)}
+.score-meta b{font-family:var(--mono);color:#dbe7ff}
+.prob-track{height:9px;border-radius:999px;background:rgba(255,255,255,.07);overflow:hidden;margin-top:14px}
+.prob-track i{display:block;height:100%;width:0;border-radius:999px;background:linear-gradient(90deg,#38e8c6,#5b8cff,#ff5c7a);transition:width .5s cubic-bezier(.2,.8,.2,1)}
+.sub-head{margin-top:16px;font-size:11.5px;color:var(--muted);letter-spacing:.03em}
+.contrib{margin-top:8px;display:flex;flex-direction:column;gap:6px;min-height:130px}
+.c-row{display:grid;grid-template-columns:minmax(120px,190px) 1fr 62px;gap:10px;align-items:center;font-size:12px;animation:rowIn .3s ease both}
+.c-label{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#c9d7ef}
+.c-label small{display:block;color:var(--muted);font-size:10px;font-family:var(--mono)}
+.c-track{position:relative;height:12px;background:rgba(255,255,255,.05);border-radius:6px;overflow:hidden}
+.c-track::before{content:"";position:absolute;left:50%;top:0;bottom:0;width:1px;background:rgba(255,255,255,.22)}
+.c-track i{position:absolute;top:0;bottom:0;border-radius:4px;width:0;transition:width .45s cubic-bezier(.2,.8,.2,1)}
+.c-track i.pos{left:50%;background:linear-gradient(90deg,rgba(255,92,122,.55),var(--red))}
+.c-track i.neg{right:50%;background:linear-gradient(270deg,rgba(56,232,198,.5),var(--cyan))}
+.c-val{font-family:var(--mono);text-align:right;font-size:11.5px}
+.c-val.pos{color:var(--red)} .c-val.neg{color:var(--cyan)}
+.base-info{margin-top:10px;font-size:11px;color:var(--muted)}
+.base-info b{font-family:var(--mono);color:#cddcf6}
+.placeholder{color:var(--muted);font-size:12.5px;padding:14px 4px;text-align:center}
+.result-panel.live{animation:flash .8s ease}
+@keyframes flash{0%{box-shadow:0 0 0 0 rgba(56,232,198,.35),0 22px 60px rgba(0,0,0,.42)}100%{box-shadow:0 0 0 18px rgba(56,232,198,0),0 22px 60px rgba(0,0,0,.42)}}
+@keyframes rowIn{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+
+/* ---------- console ---------- */
+.latency-row{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+#lat-canvas{flex:1;height:52px;min-width:0;background:rgba(5,7,14,.5);border:1px solid var(--line2);border-radius:8px}
+.lat-stat{font-family:var(--mono);font-size:19px;color:#fff;text-align:center;line-height:1.1}
+.lat-stat small{display:block;font-family:var(--sans);font-size:10px;color:var(--muted);font-weight:400;margin-top:3px}
+.log{font-family:var(--mono);font-size:11.5px;height:150px;overflow:auto;background:#04060c;border:1px solid var(--line2);
+  border-radius:10px;padding:9px 10px;line-height:1.75}
+.log .ln{display:flex;gap:8px;white-space:nowrap}
+.log .t{color:#55698d}
+.log .m{color:var(--blue);font-weight:700}
+.log .p{color:#c9d7ef;overflow:hidden;text-overflow:ellipsis}
+.log .s{color:var(--cyan)}
+.log .s.err{color:var(--red)}
+.log .ms{color:#ffd479;margin-left:auto}
+.metrics-list{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.mt{background:rgba(5,7,14,.45);border:1px solid var(--line2);border-radius:10px;padding:8px 10px}
+.mt small{display:block;font-size:10.5px;color:var(--muted)}
+.mt b{display:block;font-family:var(--mono);font-size:16px;color:#fff;margin-top:1px}
+.mt span{font-size:10px;color:var(--cyan);font-family:var(--mono)}
+
+/* ---------- lab ---------- */
+.lab{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px;margin-top:18px;align-items:start}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;border-radius:10px;border:1px solid rgba(255,255,255,.14);
+  background:rgba(255,255,255,.05);color:#dfe8fb;font-weight:600;font-size:12.5px;padding:9px 14px;cursor:pointer;transition:.18s}
+.btn:hover{border-color:var(--cyan);color:#fff;transform:translateY(-1px)}
+.btn.primary{background:linear-gradient(135deg,var(--blue),var(--cyan));color:#04110d;border-color:transparent;font-weight:800}
+.btn.sm{padding:7px 11px;font-size:12px;border-radius:9px}
+.btn.ghost{background:transparent}
+.btn:disabled{opacity:.4;cursor:not-allowed;transform:none}
+.btn-row{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
+.tb-case{background:rgba(5,7,14,.45);border:1px solid var(--line2);border-radius:12px;padding:10px 12px;min-height:74px}
+.tb-case h4{margin:0 0 6px;font-size:12px;color:#cddcf6;display:flex;justify-content:space-between;gap:8px}
+.tb-fields{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.tb-chip{background:rgba(255,255,255,.035);border:1px solid var(--line2);border-radius:8px;padding:5px 7px}
+.tb-chip small{display:block;font-size:9.5px;color:var(--muted);line-height:1.35}
+.tb-chip b{font-family:var(--mono);font-size:12.5px;color:#e8eefc}
+.tb-result{margin-top:10px;background:rgba(5,7,14,.45);border:1px solid var(--line2);border-radius:12px;padding:10px 12px;min-height:62px;font-size:12.5px}
+.tb-big{font-family:var(--mono);font-size:24px;font-weight:800}
+.tag{display:inline-block;font-size:10.5px;border-radius:999px;padding:1px 8px;font-weight:700;margin-left:4px}
+.tag.ok{background:rgba(56,232,198,.14);color:var(--cyan)} .tag.bad{background:rgba(255,92,122,.16);color:var(--red)}
+.tag.warn{background:rgba(255,180,84,.16);color:var(--amber)} .tag.info{background:rgba(91,140,255,.18);color:#9db9ff}
+.conf{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+.conf .cell{background:rgba(5,7,14,.45);border:1px solid var(--line2);border-radius:10px;padding:8px;text-align:center}
+.conf .cell b{display:block;font-family:var(--mono);font-size:19px}
+.conf .cell small{font-size:10px;color:var(--muted)}
+.cell.tp b{color:var(--cyan)} .cell.tn b{color:#7fb0ff} .cell.fp b{color:var(--amber)} .cell.fn b{color:var(--red)}
+.tb-log{margin-top:10px;max-height:170px;overflow:auto;font-size:11.5px}
+.tb-log table{width:100%;border-collapse:collapse;font-size:11.5px}
+.tb-log th,.tb-log td{padding:4px 6px;text-align:left;border-bottom:1px solid var(--line2)}
+.tb-log th{color:var(--muted);font-weight:500;font-size:10.5px;position:sticky;top:0;background:#0a1120}
+.th-bar{display:flex;align-items:center;gap:12px;margin-bottom:10px}
+.th-val{font-family:var(--mono);font-size:28px;font-weight:800;color:var(--blue);min-width:64px}
+.th-bar input{flex:1;accent-color:var(--blue);height:26px}
+.ro-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.ro{background:rgba(5,7,14,.45);border:1px solid var(--line2);border-radius:10px;padding:8px 9px}
+.ro small{display:block;font-size:10px;color:var(--muted)}
+.ro b{display:block;font-family:var(--mono);font-size:16.5px;margin-top:1px}
+.curve{width:100%;height:auto;display:block;margin-top:12px;background:rgba(5,7,14,.45);border:1px solid var(--line2);border-radius:10px}
+.legend{display:flex;gap:14px;font-size:11px;color:var(--muted);margin-top:6px;flex-wrap:wrap}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px}
+.dot.roc{background:var(--blue)} .dot.marker{background:var(--red)}
+.drop{display:block;border:1px dashed rgba(126,160,255,.35);border-radius:12px;padding:18px 12px;text-align:center;cursor:pointer;
+  background:rgba(5,7,14,.35);transition:.2s;font-size:13px}
+.drop:hover,.drop.drag{border-color:var(--cyan);background:rgba(56,232,198,.06)}
+.drop input{display:none}
+.drop small{display:block;color:var(--muted);font-size:10.5px;margin-top:5px}
+.drop b{display:block;color:var(--cyan);font-size:12px;margin-top:4px;font-family:var(--mono)}
+.up-summary{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px}
+.up-summary .ro b{font-size:14.5px}
+.up-preview{margin-top:10px;max-height:180px;overflow:auto;font-size:11.5px}
+.up-preview table{width:100%;border-collapse:collapse}
+.up-preview th,.up-preview td{padding:4px 6px;border-bottom:1px solid var(--line2);text-align:left;white-space:nowrap}
+.up-preview th{color:var(--muted);font-weight:500;font-size:10.5px;position:sticky;top:0;background:#0a1120}
+
+/* ---------- howto ---------- */
+.howto{margin-top:18px}
+.steps{margin:0;padding-left:0;list-style:none;display:grid;grid-template-columns:repeat(5,1fr);gap:10px}
+.steps li{background:rgba(5,7,14,.45);border:1px solid var(--line2);border-radius:12px;padding:11px 12px;font-size:12px;color:#b9c8e2;counter-increment:step}
+.steps li b{display:block;color:#fff;margin-bottom:5px;font-size:12.5px}
+.steps li b::before{content:counter(step) ". ";color:var(--cyan);font-family:var(--mono)}
+.steps{counter-reset:step}
+code{font-family:var(--mono);font-size:11.5px;background:rgba(91,140,255,.12);border:1px solid rgba(91,140,255,.25);border-radius:6px;padding:1px 5px;color:#9db9ff}
+footer{max-width:1480px;margin:0 auto;padding:22px 26px 40px;color:var(--muted);font-size:12px;display:flex;justify-content:space-between;gap:14px;flex-wrap:wrap}
+
+/* toast */
+#toast{position:fixed;right:22px;bottom:22px;z-index:80;display:flex;flex-direction:column;gap:8px}
+.tsi{background:#101a2e;border:1px solid var(--line);border-left:3px solid var(--amber);color:#e8eefc;border-radius:10px;
+  padding:9px 13px;font-size:12.5px;box-shadow:0 14px 34px rgba(0,0,0,.5);animation:rowIn .25s ease;max-width:340px}
+
+@media (max-width:1250px){
+  .workspace{grid-template-columns:310px minmax(0,1fr)}
+  .col-right{grid-column:1 / -1;grid-template-columns:1fr 1fr}
+  .lab{grid-template-columns:1fr 1fr}
+  .lab .lab-card:last-child{grid-column:1 / -1}
+  .steps{grid-template-columns:repeat(3,1fr)}
+}
+@media (max-width:860px){
+  .hero{grid-template-columns:1fr}
+  .hero-kpis{grid-template-columns:repeat(2,1fr)}
+  .workspace,.lab,.col-right{grid-template-columns:1fr}
+  .lab .lab-card:last-child{grid-column:auto}
+  .steps{grid-template-columns:1fr}
+  .gauge{max-width:78%}
+  .brand em,.clock{display:none}
+  .topbar{padding:10px 14px}
+  main{padding:16px 12px 24px}
+}
+@media (prefers-reduced-motion:reduce){
+  *{animation:none!important;transition:none!important}
+}
+</style>
+</head>
+<body>
+<canvas id="bg-canvas"></canvas>
+<div class="scan"></div>
+
+<header class="topbar">
+  <div class="brand"><span class="mark">◈</span>RISK<span>ENGINE</span><em>// 信贷风控指挥舱</em></div>
+  <div class="topbar-right">
+    <span class="pill" id="svc-pill"><i></i>LIVE · 本地后端</span>
+    <span class="clock mono" id="clock">--:--:--</span>
+    <a class="ghost-link" href="/index.html">静态展示页 ↗</a>
+    <a class="ghost-link" href="#howto">如何测试？</a>
+  </div>
+</header>
+
+<main>
+  <section class="hero">
+    <div class="hero-copy">
+      <span class="eyebrow">XGBoost · 210 特征 · 实时 HTTP 推理</span>
+      <h1>实时信贷风险<br><em>决策驾驶舱</em></h1>
+      <p>拖动客户字段或选择画像，浏览器向后端发起真实 HTTP 请求：Python 加载最终 XGBoost 模型实时返回违约概率、风险等级、审批建议与 SHAP 归因；下方还有真实样本测试台、阈值实验室与 CSV 批量打分。</p>
+      <div class="hero-kpis" id="hero-kpis">
+        <div class="hk"><b>…</b><small>测试集 AUC</small></div>
+        <div class="hk"><b>…</b><small>测试集 KS</small></div>
+        <div class="hk"><b>…</b><small>15 折 CV AUC</small></div>
+        <div class="hk"><b>…</b><small>入模特征</small></div>
+      </div>
+    </div>
+    <div class="panel hero-model">
+      <div class="terminal-head"><span>MODEL TELEMETRY</span><span id="svc-uptime">—</span></div>
+      <div id="model-info" class="model-info">正在连接后端 /api/meta …</div>
+      <canvas id="kpi-spark" width="360" height="64"></canvas>
+    </div>
+  </section>
+
+  <section class="workspace">
+    <div class="panel">
+      <div class="panel-head"><span class="idx">01</span><h2>客户画像</h2><span class="mini" id="base-tag">中位客户</span></div>
+      <div class="presets" id="presets"></div>
+      <div class="fields" id="fields"></div>
+      <div class="field-actions">
+        <button class="btn sm ghost" id="btn-median">↺ 重置中位</button>
+        <button class="btn sm ghost" id="btn-random">🎲 载入真实客户</button>
+        <span class="hint" id="field-hint">其余 188 个原始字段按基线填充并自动派生 73 个领域特征</span>
+      </div>
+    </div>
+
+    <div class="panel result-panel" id="result-panel">
+      <div class="panel-head"><span class="idx">02</span><h2>实时决策</h2><span class="live-tag"><i></i>LIVE</span></div>
+      <div class="score-wrap">
+        <svg class="gauge" viewBox="0 0 260 168" aria-hidden="true">
+          <path class="g-track" d="M 30 150 A 100 100 0 0 1 230 150" pathLength="100"></path>
+          <path class="g-val" id="gauge-val" d="M 30 150 A 100 100 0 0 1 230 150" pathLength="100" stroke-dasharray="0 100"></path>
+          <text id="gauge-txt" x="130" y="112">—</text>
+          <text id="gauge-sub" x="130" y="140">违约概率</text>
+        </svg>
+        <div class="score-side">
+          <div class="grade-row"><span class="grade" id="grade">—</span><span class="grade-label" id="grade-label">风险等级</span></div>
+          <div class="decision" id="decision">—</div>
+          <div class="score-meta">
+            <span>判定阈值 <b id="thr">—</b></span>
+            <span>log-odds <b id="logit">—</b></span>
+            <span>后端耗时 <b id="latency">—</b></span>
+          </div>
+        </div>
+      </div>
+      <div class="prob-track"><i id="prob-bar"></i></div>
+      <div class="sub-head">SHAP 归因（后端 TreeExplainer · <span style="color:var(--red)">推高风险</span> / <span style="color:var(--cyan)">拉低风险</span>）</div>
+      <div class="contrib" id="contrib"><div class="placeholder">正在请求 /api/predict …</div></div>
+      <div class="base-info">基准值 <b id="base-val">—</b>（log-odds）　·　<button class="btn sm ghost" id="btn-rerun" style="padding:3px 9px;font-size:11px">↻ 重新打分</button></div>
+    </div>
+
+    <div class="col-right">
+      <div class="panel">
+        <div class="panel-head"><span class="idx">03</span><h2>请求日志</h2><span class="mini" id="req-count">0 次</span></div>
+        <div class="latency-row">
+          <canvas id="lat-canvas" width="300" height="52"></canvas>
+          <div class="lat-stat" id="lat-stat">—<small>平均延迟</small></div>
+        </div>
+        <div class="log" id="log"></div>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><h2>模型资产</h2><span class="mini" id="mfile">—</span></div>
+        <div class="metrics-list" id="metrics-list"></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="lab">
+    <div class="panel lab-card">
+      <div class="panel-head"><span class="idx">04</span><h2>真实样本测试台</h2><span class="mini" id="tb-progress">0 / 30</span></div>
+      <p class="desc">后端从测试划分中随机抽真实客户并隐藏标签 → “模型打分”由 Python 实时推理 → “睁眼查看标签”对照。批量测 30 条看混淆矩阵。</p>
+      <div class="tb-case" id="tb-case"><div class="placeholder">点击“抽取真实客户”开始</div></div>
+      <div class="btn-row">
+        <button class="btn primary sm" id="tb-draw">🎲 抽取真实客户</button>
+        <button class="btn sm" id="tb-score">▶ 模型打分</button>
+        <button class="btn sm ghost" id="tb-reveal" disabled>👁 睁眼查看标签</button>
+        <button class="btn sm ghost" id="tb-batch">⚡ 批量测 30 条</button>
+        <button class="btn sm ghost" id="tb-reset">↺ 重置</button>
+      </div>
+      <div class="tb-result" id="tb-result"><div class="placeholder">尚未抽取样本</div></div>
+      <div class="conf" id="tb-conf">
+        <div class="cell tp"><b id="tb-tp">0</b><small>TP 坏客户被拒</small></div>
+        <div class="cell fn"><b id="tb-fn">0</b><small>FN 坏客户漏放</small></div>
+        <div class="cell fp"><b id="tb-fp">0</b><small>FP 好客户误拒</small></div>
+        <div class="cell tn"><b id="tb-tn">0</b><small>TN 好客户通过</small></div>
+      </div>
+      <div class="mini" id="tb-acc" style="margin:8px 0 0">准确率 —</div>
+      <div class="tb-log" id="tb-log"><div class="placeholder">还没有测试记录</div></div>
+    </div>
+
+    <div class="panel lab-card">
+      <div class="panel-head"><span class="idx">05</span><h2>阈值实验室</h2><span class="mini">GET /api/threshold</span></div>
+      <p class="desc">拖动阈值 → 后端在测试集 1,653 条上实时重算通过率、通过样本逾期率、召回、精确率与成本（5×FN + 1×FP）。</p>
+      <div class="th-bar">
+        <span class="th-val" id="th-val">0.13</span>
+        <input id="th-slider" type="range" min="0.02" max="0.90" step="0.01" value="0.13">
+      </div>
+      <div class="ro-grid">
+        <div class="ro"><small>通过率</small><b id="ro-approve">—</b></div>
+        <div class="ro"><small>通过样本逾期率</small><b id="ro-bad">—</b></div>
+        <div class="ro"><small>坏客户召回</small><b id="ro-recall">—</b></div>
+        <div class="ro"><small>精确率</small><b id="ro-prec">—</b></div>
+        <div class="ro"><small>F1</small><b id="ro-f1">—</b></div>
+        <div class="ro"><small>期望成本</small><b id="ro-cost">—</b></div>
+      </div>
+      <div class="conf" id="th-conf">
+        <div class="cell tp"><b id="th-tp">—</b><small>TP 拒贷命中坏客户</small></div>
+        <div class="cell fn"><b id="th-fn">—</b><small>FN 坏客户漏放</small></div>
+        <div class="cell fp"><b id="th-fp">—</b><small>FP 好客户误拒</small></div>
+        <div class="cell tn"><b id="th-tn">—</b><small>TN 好客户通过</small></div>
+      </div>
+      <canvas class="curve" id="curve-canvas" width="620" height="250"></canvas>
+      <div class="legend"><span><i class="dot roc"></i>测试集 ROC（1,653 条）</span><span><i class="dot marker"></i>当前阈值 t = <b id="th-note">0.13</b></span></div>
+    </div>
+
+    <div class="panel lab-card">
+      <div class="panel-head"><span class="idx">06</span><h2>CSV 批量打分</h2><span class="mini">POST /api/upload</span></div>
+      <p class="desc">上传 CSV（部分字段也可以），后端按训练特征名对齐并自动派生领域特征；含 y 列时还会计算 AUC、召回等指标，可下载完整结果。</p>
+      <label class="drop" id="drop">
+        <input id="csv-file" type="file" accept=".csv,text/csv">
+        <span>📂 点击选择 CSV，或把文件拖到这里</span>
+        <small>建议 ≤ 6 MB；支持 data/raw/train.csv 或任意部分特征表</small>
+        <b id="csv-name"></b>
+      </label>
+      <div class="btn-row">
+        <button class="btn primary sm" id="up-run" disabled>▶ 上传并实时打分</button>
+        <button class="btn sm ghost" id="up-dl" disabled>⬇ 下载结果 CSV</button>
+      </div>
+      <div class="up-summary" id="up-summary"></div>
+      <div class="up-preview" id="up-preview"></div>
+    </div>
+  </section>
+
+  <section class="panel howto" id="howto">
+    <div class="panel-head"><span class="idx">07</span><h2>具体怎么测试这个模型？</h2><span class="mini">5 步 · 每步可复现</span></div>
+    <ol class="steps">
+      <li><b>环境与单测</b>运行 <code>python start.py check</code>：检查依赖、关键产物与 11 条单元测试。</li>
+      <li><b>启动动态服务</b>运行 <code>python start.py web</code>（或 <code>python webapp.py</code>），打开 <code>http://127.0.0.1:8600</code>。</li>
+      <li><b>本页交互测试</b>抽真实客户 → 模型打分 → 查看真实标签；批量 30 条看混淆矩阵；拖动阈值；上传 CSV 看 AUC。</li>
+      <li><b>离线全量评估</b>运行 <code>python -m src.evaluate_final</code>，查看 <code>reports/tables/final_metrics.json</code> 的测试集 AUC / KS。</li>
+      <li><b>交叉验证复核</b>运行 <code>python -m src.compare_models</code>：15 折重复交叉验证 + 配对 t 检验。</li>
+    </ol>
+    <p class="desc" style="margin-top:10px">完整用例表、判读标准与常见问题见项目根目录 <code>模型测试指南.md</code>；另一套动态表单/批量上传见 <code>python start.py app</code>（Streamlit）。</p>
+  </section>
+</main>
+
+<footer>
+  <div>人工智能课程设计 · 银行信贷用户逾期预测 · 动态 Web 应用（零额外依赖）</div>
+  <div id="footer-meta">正在加载…</div>
+</footer>
+
+<div id="toast"></div>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const pct = (x, d = 1) => (x * 100).toFixed(d) + "%";
+const fmt = (v) => {
+  if (v === null || v === undefined || Number.isNaN(v)) return "缺失";
+  if (typeof v !== "number") return String(v);
+  return Math.abs(v) >= 1000 ? v.toLocaleString("zh-CN", { maximumFractionDigits: 0 }) : String(Math.round(v * 1000) / 1000);
+};
+const sig = (x) => 1 / (1 + Math.exp(-x));
+const reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+const state = {
+  meta: null, base: "median", baseLabel: "中位客户", values: {}, fields: [],
+  threshold: 0.13, busy: false, reqCount: 0, latencies: [],
+  tb: { cur: null, score: null, revealed: false, seen: 0, tp: 0, fp: 0, fn: 0, tn: 0, rows: [] },
+  uploadCsv: "", uploadName: "", roc: null, predictTimer: null, thTimer: null,
+};
+
+/* ---------- toast + log ---------- */
+function toast(msg, ms = 2600) {
+  const d = document.createElement("div");
+  d.className = "tsi"; d.textContent = msg;
+  $("toast").appendChild(d);
+  setTimeout(() => d.remove(), ms);
+}
+function logLine(method, path, status, ms) {
+  const box = $("log");
+  const now = new Date();
+  const t = now.toTimeString().slice(0, 8);
+  const d = document.createElement("div");
+  d.className = "ln";
+  d.innerHTML = '<span class="t">' + t + '</span><span class="m">' + method + '</span><span class="p">' +
+    path + '</span><span class="s' + (status >= 400 || status === 0 ? " err" : "") + '">' +
+    (status || "ERR") + '</span><span class="ms">' + (ms !== undefined ? Math.round(ms) + "ms" : "") + '</span>';
+  box.prepend(d);
+  while (box.children.length > 40) box.lastChild.remove();
+  state.reqCount++;
+  $("req-count").textContent = state.reqCount + " 次";
+}
+
+/* ---------- api wrapper ---------- */
+async function api(method, path, body) {
+  const t0 = performance.now();
+  let status = 0;
+  try {
+    const opts = { method, headers: {} };
+    if (body !== undefined) { opts.headers["Content-Type"] = "application/json"; opts.body = JSON.stringify(body); }
+    const r = await fetch(path, opts);
+    status = r.status;
+    const data = await r.json().catch(() => ({}));
+    const ms = performance.now() - t0;
+    logLine(method, path, status, ms);
+    if (!r.ok) throw new Error(data.error || ("HTTP " + status));
+    state.latencies.push(ms);
+    if (state.latencies.length > 30) state.latencies.shift();
+    renderLatency();
+    return data;
+  } catch (err) {
+    if (!status) logLine(method, path, 0, performance.now() - t0);
+    throw err;
+  }
+}
+
+/* ---------- sparkline ---------- */
+function drawSpark(canvas, vals, color, fixedMax) {
+  const ctx = canvas.getContext("2d");
+  const W = canvas.width, H = canvas.height;
+  ctx.clearRect(0, 0, W, H);
+  ctx.strokeStyle = "rgba(255,255,255,.06)"; ctx.lineWidth = 1;
+  for (let k = 1; k < 4; k++) { ctx.beginPath(); ctx.moveTo(0, H * k / 4); ctx.lineTo(W, H * k / 4); ctx.stroke(); }
+  if (!vals.length) return;
+  const mx = fixedMax || Math.max(...vals) * 1.15 || 1;
+  const pts = vals.map((v, i) => [W - 6 - (vals.length - 1 - i) * (W - 14) / Math.max(vals.length - 1, 1), H - 6 - (v / mx) * (H - 14)]);
+  ctx.beginPath(); pts.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y));
+  ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.lineJoin = "round"; ctx.stroke();
+  ctx.lineTo(pts[pts.length - 1][0], H); ctx.lineTo(pts[0][0], H); ctx.closePath();
+  const g = ctx.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, color + "44"); g.addColorStop(1, color + "00");
+  ctx.fillStyle = g; ctx.fill();
+  ctx.beginPath(); ctx.arc(pts[pts.length - 1][0], pts[pts.length - 1][1], 3, 0, Math.PI * 2); ctx.fillStyle = color; ctx.fill();
+}
+function renderLatency() {
+  drawSpark($("lat-canvas"), state.latencies, "#38e8c6");
+  const avg = state.latencies.length ? state.latencies.reduce((a, b) => a + b, 0) / state.latencies.length : 0;
+  $("lat-stat").innerHTML = (avg ? Math.round(avg) + "ms" : "—") + "<small>平均延迟（近 30 次）</small>";
+}
+
+/* ---------- fields + presets ---------- */
+function renderFields() {
+  const wrap = $("fields");
+  wrap.innerHTML = "";
+  state.fields.forEach((f) => {
+    const id = "f_" + f.key;
+    const d = document.createElement("div");
+    d.className = "field";
+    d.innerHTML = '<label for="' + id + '"><span>' + f.label + '</span><output id="' + id + '_out">' + fmt(f.median) + '</output></label>' +
+      '<input type="range" id="' + id + '" min="' + f.min + '" max="' + f.max + '" step="' + f.step + '" value="' + f.median + '">';
+    wrap.appendChild(d);
+    const inp = d.querySelector("input");
+    inp.addEventListener("input", () => {
+      state.values[f.key] = parseFloat(inp.value);
+      $(id + "_out").textContent = fmt(state.values[f.key]);
+      clearTimeout(state.predictTimer);
+      state.predictTimer = setTimeout(predict, 160);
+    });
+  });
+}
+function syncFields(values) {
+  state.fields.forEach((f) => {
+    const v = values[f.key];
+    if (v === undefined || v === null) return;
+    state.values[f.key] = v;
+    const inp = $("f_" + f.key);
+    if (inp) { inp.value = v; $("f_" + f.key + "_out").textContent = fmt(v); }
+  });
+}
+function renderPresets() {
+  const wrap = $("presets");
+  wrap.innerHTML = "";
+  state.meta.presets.forEach((pr) => {
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "preset"; b.dataset.name = pr.name;
+    b.innerHTML = pr.name + "<small>" + pr.tag + "</small>";
+    b.addEventListener("click", () => {
+      state.base = "preset:" + pr.name; state.baseLabel = "画像 · " + pr.name;
+      syncFields(pr.values); setPresetUi(pr.name); updateBaseTag(); predict();
+    });
+    wrap.appendChild(b);
+  });
+}
+function setPresetUi(name) {
+  document.querySelectorAll(".preset").forEach((b) => b.classList.toggle("on", b.dataset.name === name));
+}
+function updateBaseTag() {
+  $("base-tag").textContent = state.baseLabel;
+  $("field-hint").textContent = state.base === "median"
+    ? "其余 188 个原始字段按训练集中位数填充并自动派生领域特征"
+    : "其余字段来自「" + state.baseLabel + "」，可继续拖动任一字段微调";
+}
+
+/* ---------- predict + render ---------- */
+async function predict() {
+  if (!state.meta || state.busy) return;
+  state.busy = true;
+  try {
+    const res = await api("POST", "/api/predict", { base: state.base, values: state.values, threshold: state.threshold });
+    renderResult(res);
+    if (res.values) syncFields(res.values);
+    $("result-panel").classList.remove("live"); void $("result-panel").offsetWidth; $("result-panel").classList.add("live");
+  } catch (err) {
+    toast("预测失败：" + err.message);
+    $("contrib").innerHTML = '<div class="placeholder">请求失败：' + err.message + '</div>';
+  } finally { state.busy = false; }
+}
+const GRADE_COLOR = { A: "#ff5c7a", B: "#ffb454", C: "#5b8cff", D: "#38e8c6" };
+const GRADE_TEXT = { A: "极高风险", B: "较高风险", C: "中等风险", D: "低风险" };
+function renderResult(res) {
+  const p = res.prob, g = res.grade;
+  const c = GRADE_COLOR[g] || "#38e8c6";
+  $("gauge-txt").textContent = pct(p);
+  const gv = $("gauge-val");
+  gv.style.stroke = c;
+  gv.style.strokeDasharray = Math.max(Math.min(p, 1), 0.005) * 100 + " 100";
+  $("grade").textContent = g;
+  $("grade").style.color = c;
+  $("grade-label").textContent = GRADE_TEXT[g] || "风险等级";
+  const dec = $("decision");
+  dec.textContent = "建议：" + res.decision;
+  dec.className = "decision " + (res.decision === "拒贷" ? "reject" : "pass");
+  $("thr").textContent = res.threshold.toFixed(2);
+  $("logit").textContent = res.logit === null ? "—" : res.logit.toFixed(3);
+  $("latency").textContent = res.latency_ms.toFixed(1) + " ms";
+  $("prob-bar").style.width = Math.min(Math.max(p * 100, 2), 100) + "%";
+  $("base-val").textContent = res.base_value === null ? "—" : res.base_value.toFixed(3);
+  renderContrib(res.top || []);
+}
+function renderContrib(top) {
+  const wrap = $("contrib");
+  if (!top.length) { wrap.innerHTML = '<div class="placeholder">没有 SHAP 归因数据' + (state.lastShapErr ? "：" + state.lastShapErr : "") + '</div>'; return; }
+  const maxAbs = Math.max(...top.map((r) => Math.abs(r.shap)), 0.001);
+  wrap.innerHTML = top.map((r) => {
+    const pos = r.shap >= 0;
+    const w = Math.min(Math.abs(r.shap) / maxAbs * 50, 50);
+    const label = r.label || r.feature;
+    return '<div class="c-row"><div class="c-label" title="' + label + '">' + label +
+      '<small>' + r.feature + ' = ' + fmt(r.value) + '</small></div>' +
+      '<div class="c-track"><i class="' + (pos ? "pos" : "neg") + '" style="width:' + w + '%"></i></div>' +
+      '<div class="c-val ' + (pos ? "pos" : "neg") + '">' + (pos ? "+" : "") + r.shap.toFixed(3) + '</div></div>';
+  }).join("");
+}
+
+/* ---------- test bench ---------- */
+function renderTbCase() {
+  const cur = state.tb.cur;
+  if (!cur) { $("tb-case").innerHTML = '<div class="placeholder">点击“抽取真实客户”开始</div>'; return; }
+  const wrap = $("tb-case");
+  const rows = state.fields.map((f) =>
+    '<div class="tb-chip"><small>' + f.label + '</small><b>' + fmt(cur.fields[f.key]) + '</b></div>').join("");
+  $("tb-case").innerHTML = '<h4><span>真实客户 #' + cur.id + '</span><span class="tag info">标签已隐藏</span></h4><div class="tb-fields">' + rows + '</div>';
+}
+function renderTbStats() {
+  const tb = state.tb;
+  $("tb-tp").textContent = tb.tp; $("tb-fn").textContent = tb.fn;
+  $("tb-fp").textContent = tb.fp; $("tb-tn").textContent = tb.tn;
+  const seen = tb.tp + tb.fn + tb.fp + tb.tn;
+  $("tb-acc").textContent = seen ? "已测 " + seen + " 条　准确率 " + pct((tb.tp + tb.tn) / seen, 1) : "准确率 —";
+  $("tb-progress").textContent = seen + " / " + state.meta.cases.n;
+}
+function tbDraw() {
+  const exclude = state.tb.cur ? state.tb.cur.id : null;
+  state.tb.cur = null; state.tb.score = null; state.tb.revealed = false;
+  $("tb-reveal").disabled = true;
+  $("tb-result").innerHTML = '<div class="placeholder">正在抽取…</div>';
+  api("POST", "/api/test/draw", { exclude }).then((c) => {
+    state.tb.cur = c;
+    renderTbCase();
+    $("tb-result").innerHTML = '<div class="placeholder">标签已隐藏。点击“▶ 模型打分”让后端推理。</div>';
+    syncFields(c.fields);
+  }).catch((e) => toast("抽样本失败：" + e.message));
+}
+async function tbScore() {
+  if (!state.tb.cur) { toast("请先抽取一位真实客户"); return; }
+  if (state.tb.score) { toast("这条已打过分，可点击“睁眼查看标签”"); return; }
+  try {
+    const c = state.tb.cur;
+    const res = await api("POST", "/api/predict", { base: "case:" + c.id, values: c.fields, threshold: state.threshold });
+    state.tb.score = res;
+    $("tb-result").innerHTML =
+      '<div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline;flex-wrap:wrap">' +
+      '<div><span class="tb-big" style="color:' + (GRADE_COLOR[res.grade] || "#fff") + '">' + pct(res.prob) + '</span>' +
+      '<span class="tag info">' + res.grade + ' 档</span><span class="tag ' + (res.decision === "拒贷" ? "bad" : "ok") + '">建议：' + res.decision + '</span></div>' +
+      '<span class="mini">后端 ' + res.latency_ms.toFixed(0) + ' ms</span></div>' +
+      '<div class="hint" style="margin-top:6px">模型已打分，真实标签仍隐藏；点击“👁 睁眼查看标签”核对是否判对。</div>';
+    $("tb-reveal").disabled = false;
+  } catch (e) { toast("打分失败：" + e.message); }
+}
+async function tbReveal() {
+  if (!state.tb.cur || !state.tb.score || state.tb.revealed) return;
+  try {
+    const c = state.tb.cur;
+    const rv = await api("POST", "/api/test/reveal", { id: c.id });
+    state.tb.revealed = true;
+    const res = state.tb.score;
+    const pred = res.decision === "拒贷" ? 1 : 0;
+    const y = rv.y, ok = pred === y;
+    const tb = state.tb;
+    tb.seen++;
+    if (pred === 1 && y === 1) tb.tp++; else if (pred === 1 && y === 0) tb.fp++;
+    else if (pred === 0 && y === 1) tb.fn++; else tb.tn++;
+    const verdict = y === 1
+      ? (pred === 1 ? '<span class="tag ok">✓ 正确拦截</span>' : '<span class="tag bad">✗ 漏判</span>')
+      : (pred === 1 ? '<span class="tag warn">△ 误拒好客户</span>' : '<span class="tag ok">✓ 正确通过</span>');
+    $("tb-result").innerHTML =
+      '<div>真实标签：<b>' + rv.truth + '</b>　' + verdict + '</div>' +
+      '<div class="hint" style="margin-top:6px">模型概率 ' + pct(res.prob) + '（' + res.decision + '）· 参考概率（线上模型） ' +
+      pct(rv.py_prob) + ' · 差异 ' + Math.abs(res.prob - rv.py_prob).toExponential(2) + '</div>';
+    tb.rows.unshift({ id: c.id, y, p: res.prob, pred, ok });
+    renderTbLog();
+    renderTbStats();
+    $("tb-reveal").disabled = true;
+  } catch (e) { toast("翻开标签失败：" + e.message); }
+}
+function renderTbLog() {
+  const rows = state.tb.rows;
+  if (!rows.length) { $("tb-log").innerHTML = '<div class="placeholder">还没有测试记录</div>'; return; }
+  const html = rows.slice(0, 40).map((r) => {
+    const res = r.y === 1 ? (r.pred === 1 ? "正确拦截" : "漏判") : (r.pred === 1 ? "误拒" : "正确通过");
+    const cls = r.ok ? "ok" : (r.y === 1 ? "bad" : "warn");
+    return '<tr><td>#' + r.id + '</td><td>' + (r.y ? "逾期" : "正常") + '</td><td>' + pct(r.p) +
+      '</td><td>' + (r.pred ? "拒贷" : "通过") + '</td><td><span class="tag ' + cls + '">' + res + '</span></td></tr>';
+  }).join("");
+  $("tb-log").innerHTML = '<table><thead><tr><th>样本</th><th>真实</th><th>概率</th><th>建议</th><th>结果</th></tr></thead><tbody>' + html + '</tbody></table>';
+}
+function tbReset() {
+  state.tb = { cur: null, score: null, revealed: false, seen: 0, tp: 0, fp: 0, fn: 0, tn: 0, rows: [] };
+  renderTbCase();
+  $("tb-result").innerHTML = '<div class="placeholder">尚未抽取样本</div>';
+  $("tb-reveal").disabled = true;
+  renderTbLog(); renderTbStats();
+}
+async function tbBatch() {
+  try {
+    const r = await api("POST", "/api/test/run", { threshold: state.threshold });
+    const s = r.summary;
+    state.tb.tp = s.tp; state.tb.fn = s.fn; state.tb.fp = s.fp; state.tb.tn = s.tn;
+    state.tb.rows = r.cases.slice().reverse();
+    renderTbStats(); renderTbLog();
+    $("tb-case").innerHTML = '<div class="placeholder">已批量测完 ' + s.n + ' 条（后端耗时 ' + r.elapsed_ms + ' ms）</div>';
+    $("tb-result").innerHTML =
+      '<div><span class="tb-big" style="color:#7fb0ff">' + pct(s.acc, 1) + '</span><span class="tag info">30 条真实测试样本</span></div>' +
+      '<div class="hint" style="margin-top:6px">TP ' + s.tp + ' / FN ' + s.fn + ' / FP ' + s.fp + ' / TN ' + s.tn +
+      ' · 与参考概率最大差异 ' + r.max_diff_vs_python.toExponential(2) + ' · 阈值 ' + r.threshold + '</div>';
+    state.tb.cur = null; state.tb.score = null; state.tb.revealed = true;
+    $("tb-reveal").disabled = true;
+  } catch (e) { toast("批量测试失败：" + e.message); }
+}
+
+/* ---------- threshold lab ---------- */
+function renderThreshold(res) {
+  const t = res.test;
+  $("ro-approve").textContent = pct(t.approve_rate);
+  $("ro-bad").textContent = pct(t.bad_rate, 2);
+  $("ro-recall").textContent = pct(t.recall);
+  $("ro-prec").textContent = pct(t.precision);
+  $("ro-f1").textContent = t.f1.toFixed(3);
+  $("ro-cost").textContent = t.cost.toFixed(0);
+  $("th-tp").textContent = t.tp; $("th-fn").textContent = t.fn;
+  $("th-fp").textContent = t.fp; $("th-tn").textContent = t.tn;
+  $("th-note").textContent = res.t.toFixed(2);
+  if (state.roc) drawRoc(state.roc, res.t);
+}
+function buildRoc(y, p) {
+  const pairs = p.map((v, i) => [v, y[i]]).sort((a, b) => b[0] - a[0]);
+  const P = pairs.reduce((s, a) => s + a[1], 0), N = pairs.length - P;
+  const pts = [[0, 0]];
+  let tp = 0, fp = 0;
+  for (let i = 0; i < pairs.length; i++) {
+    if (pairs[i][1] === 1) tp++; else fp++;
+    if (i === pairs.length - 1 || pairs[i + 1][0] < pairs[i][0]) pts.push([fp / N, tp / P]);
+  }
+  pts.push([1, 1]);
+  return { pts, P, N, pairs };
+}
+function drawRoc(roc, t) {
+  const cv = $("curve-canvas");
+  const ctx = cv.getContext("2d");
+  const W = cv.width, H = cv.height, pad = 40;
+  ctx.clearRect(0, 0, W, H);
+  const X = (v) => pad + v * (W - 2 * pad), Y = (v) => H - pad - v * (H - 2 * pad);
+  ctx.strokeStyle = "rgba(255,255,255,.07)"; ctx.lineWidth = 1;
+  for (let k = 1; k < 5; k++) {
+    ctx.beginPath(); ctx.moveTo(X(k / 5), pad); ctx.lineTo(X(k / 5), H - pad); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(pad, Y(k / 5)); ctx.lineTo(W - pad, Y(k / 5)); ctx.stroke();
+  }
+  ctx.strokeStyle = "rgba(255,255,255,.22)"; ctx.strokeRect(pad, pad, W - 2 * pad, H - 2 * pad);
+  ctx.fillStyle = "#7e90b0"; ctx.font = "11px Consolas, monospace";
+  for (let k = 0; k <= 5; k++) {
+    ctx.fillText((k / 5).toFixed(1), X(k / 5) - 9, H - pad + 15);
+    ctx.fillText((k / 5).toFixed(1), 8, Y(k / 5) + 4);
+  }
+  ctx.fillStyle = "#a9bbdc"; ctx.font = "12px 'Microsoft YaHei', sans-serif";
+  ctx.fillText("FPR（误拒好客户比例）", W / 2 - 74, H - 7);
+  ctx.save(); ctx.translate(13, H / 2 + 38); ctx.rotate(-Math.PI / 2); ctx.fillText("TPR（坏客户召回）", 0, 0); ctx.restore();
+  ctx.strokeStyle = "rgba(255,255,255,.18)"; ctx.setLineDash([5, 5]); ctx.beginPath(); ctx.moveTo(X(0), Y(0)); ctx.lineTo(X(1), Y(1)); ctx.stroke(); ctx.setLineDash([]);
+  // ROC area
+  ctx.beginPath(); roc.pts.forEach(([x, y], i) => i ? ctx.lineTo(X(x), Y(y)) : ctx.moveTo(X(x), Y(y)));
+  ctx.strokeStyle = "#5b8cff"; ctx.lineWidth = 2.2; ctx.stroke();
+  // current operational point
+  let tp = 0, fp = 0;
+  for (const [p, y] of roc.pairs) { if (p < t) break; if (y === 1) tp++; else fp++; }
+  const tpr = tp / roc.P, fpr = fp / roc.N;
+  ctx.beginPath(); ctx.arc(X(fpr), Y(tpr), 5.5, 0, Math.PI * 2); ctx.fillStyle = "#ff5c7a"; ctx.fill();
+  ctx.strokeStyle = "rgba(255,92,122,.4)"; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(X(fpr), Y(tpr), 10, 0, Math.PI * 2); ctx.stroke();
+  ctx.fillStyle = "#dce7ff"; ctx.font = "12px Consolas, monospace";
+  ctx.fillText("AUC " + state.meta.test.auc.toFixed(4) + "  ·  t=" + t.toFixed(2), pad + 8, pad + 17);
+}
+function thresholdRequest() {
+  clearTimeout(state.thTimer);
+  state.thTimer = setTimeout(async () => {
+    try {
+      const t = parseFloat($("th-slider").value);
+      state.threshold = t;
+      $("th-val").textContent = t.toFixed(2);
+      const res = await api("GET", "/api/threshold?t=" + encodeURIComponent(t));
+      renderThreshold(res);
+      predict();
+    } catch (e) { toast("阈值计算失败：" + e.message); }
+  }, 90);
+}
+
+/* ---------- CSV upload ---------- */
+let uploadFileText = "";
+function setUploadFile(file) {
+  if (!file) return;
+  if (!/\.csv$/i.test(file.name) && file.type !== "text/csv") { toast("请选择 .csv 文件"); return; }
+  const allow = 6 * 1024 * 1024;
+  if (file.size > allow) { toast("文件超过 6 MB 限制"); return; }
+  $("csv-name").textContent = file.name + " · " + (file.size / 1024).toFixed(1) + " KB";
+  const fr = new FileReader();
+  fr.onload = () => {
+    uploadFileText = String(fr.result || "");
+    state.uploadName = file.name;
+    $("up-run").disabled = false; $("up-dl").disabled = true;
+    $("up-summary").innerHTML = '<div class="mini" style="grid-column:1/-1">已读取 ' + uploadFileText.length.toLocaleString() + " 字符，点击“上传并实时打分”。</div>";
+    $("up-preview").innerHTML = "";
+  };
+  fr.readAsText(file, "utf-8");
+}
+async function runUpload() {
+  if (!uploadFileText) return;
+  $("up-run").disabled = true;
+  try {
+    const res = await api("POST", "/api/upload", { csv: uploadFileText, threshold: state.threshold });
+    const s = res.summary;
+    state.uploadCsv = res.csv;
+    $("up-dl").disabled = false;
+    const cards = [
+      ["样本数", s.n.toLocaleString()],
+      ["判定拒贷率", pct(s.reject_rate)],
+      ["平均违约概率", pct(s.mean_prob, 2)],
+      ["A / B / C / D", [s.grades.A, s.grades.B, s.grades.C, s.grades.D].join(" / ")],
+    ];
+    if (s.auc !== undefined) cards.push(["AUC", s.auc.toFixed(4)]);
+    if (s.recall !== undefined) cards.push(["召回 / 精确", pct(s.recall) + " / " + pct(s.precision)]);
+    $("up-summary").innerHTML = cards.map(([k, v]) => '<div class="ro"><small>' + k + '</small><b>' + v + '</b></div>').join("");
+    if (res.preview.length) {
+      const cols = Object.keys(res.preview[0]);
+      $("up-preview").innerHTML = '<table><thead><tr>' + cols.map((c) => "<th>" + c + "</th>").join("") +
+        '</tr></thead><tbody>' + res.preview.slice(0, 20).map((r) =>
+          "<tr>" + cols.map((c) => "<td>" + (typeof r[c] === "number" ? fmt(r[c]) : r[c]) + "</td>").join("") + "</tr>").join("") +
+        "</tbody></table>" + (res.preview.length >= 20 ? '<div class="mini">预览前 20 行，完整结果请下载 CSV</div>' : "");
+    }
+    toast("打分完成：" + s.n + " 行，拒贷率 " + pct(s.reject_rate));
+  } catch (e) {
+    toast("上传失败：" + e.message);
+  } finally { $("up-run").disabled = false; }
+}
+function downloadCsv() {
+  if (!state.uploadCsv) return;
+  const blob = new Blob(["\ufeff" + state.uploadCsv], { type: "text/csv;charset=utf-8" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = (state.uploadName || "predictions").replace(/\.csv$/i, "") + "_scored.csv";
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+
+/* ---------- info panels ---------- */
+function animateCount(node, target, dec) {
+  if (reduceMotion) { node.textContent = target.toFixed(dec); return; }
+  const t0 = performance.now();
+  function tick(now) {
+    const k = Math.min((now - t0) / 900, 1);
+    node.textContent = (target * (1 - Math.pow(1 - k, 3))).toFixed(dec);
+    if (k < 1) requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+}
+function renderMetaPanels(meta) {
+  const ks = $("hero-kpis").querySelectorAll(".hk b");
+  const items = [
+    [meta.test.auc, 4], [meta.test.ks, 4], [meta.best_cv_mean, 4], [meta.service.n_features, 0],
+  ];
+  ks.forEach((b, i) => animateCount(b, items[i][0], items[i][1]));
+  $("model-info").innerHTML =
+    "模型文件　<b>" + meta.service.model_file.split("/").pop() + "</b><br>" +
+    "最佳模型　<b>" + meta.best_model + "</b><br>" +
+    "特征数　<b>" + meta.service.n_features + "</b>（原始 " + meta.service.n_raw_features + " + 领域 " + meta.service.n_domain_features + "）<br>" +
+    "测试集　<b>AUC " + meta.test.auc.toFixed(4) + " · KS " + meta.test.ks.toFixed(4) + " · PR-AUC " + meta.test.pr_auc.toFixed(4) + "</b><br>" +
+    "CV　<b>" + meta.best_cv_mean.toFixed(4) + " ± " + meta.best_cv_std.toFixed(4) + "（15 折）</b>　·　测试样本 " + meta.cases.n + " 条";
+  const mts = [
+    ["测试 AUC", meta.test.auc.toFixed(4), "一次评估"],
+    ["测试 KS", meta.test.ks.toFixed(4), "排序能力"],
+    ["PR-AUC", meta.test.pr_auc.toFixed(4), "正例占 19.5%"],
+    ["召回率", pct(meta.test.recall), "阈值 " + meta.balanced_threshold.toFixed(2)],
+    ["精确率", pct(meta.test.precision), "阈值 " + meta.balanced_threshold.toFixed(2)],
+    ["通过样本逾期率", pct(meta.test_approved_default_rate, 2), "测试集"],
+    ["15 折 CV", meta.best_cv_mean.toFixed(4), "± " + meta.best_cv_std.toFixed(4)],
+    ["测试样本", meta.cases.n + " 条", "抽检池"],
+  ];
+  $("metrics-list").innerHTML = mts.map(([k, v, s]) => '<div class="mt"><small>' + k + '</small><b>' + v + '</b><span>' + s + '</span></div>').join("");
+  $("mfile").textContent = meta.service.model + " · 已连接";
+  $("footer-meta").textContent = "动态服务已连接 · 模型 " + meta.service.model + " · 特征 " + meta.service.n_features + " · 测试 AUC " + meta.test.auc.toFixed(4);
+}
+
+/* ---------- background canvas + clock ---------- */
+function initBackground() {
+  const cv = $("bg-canvas");
+  const ctx = cv.getContext("2d");
+  let W = 0, H = 0, pts = [];
+  function resize() {
+    W = cv.width = window.innerWidth; H = cv.height = window.innerHeight;
+    const n = Math.min(90, Math.max(30, Math.floor(W * H / 22000)));
+    pts = Array.from({ length: n }, () => ({ x: Math.random() * W, y: Math.random() * H, vx: (Math.random() - .5) * .28, vy: (Math.random() - .5) * .28 }));
+  }
+  resize();
+  window.addEventListener("resize", resize);
+  let mouse = { x: W / 2, y: H / 2 };
+  window.addEventListener("mousemove", (e) => { mouse.x = e.clientX; mouse.y = e.clientY; }, { passive: true });
+  function draw() {
+    ctx.clearRect(0, 0, W, H);
+    for (const p of pts) {
+      p.x += p.vx; p.y += p.vy;
+      if (p.x < -10 || p.x > W + 10) p.vx *= -1;
+      if (p.y < -10 || p.y > H + 10) p.vy *= -1;
+      const dm = Math.hypot(p.x - mouse.x, p.y - mouse.y);
+      if (dm < 160) { p.x += (p.x - mouse.x) / dm * .25; p.y += (p.y - mouse.y) / dm * .25; }
+    }
+    for (let i = 0; i < pts.length; i++) {
+      for (let j = i + 1; j < pts.length; j++) {
+        const dx = pts[i].x - pts[j].x, dy = pts[i].y - pts[j].y, d = dx * dx + dy * dy;
+        if (d < 15000) {
+          ctx.strokeStyle = "rgba(91,140,255," + (0.12 * (1 - d / 15000)) + ")";
+          ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(pts[i].x, pts[i].y); ctx.lineTo(pts[j].x, pts[j].y); ctx.stroke();
+        }
+      }
+    }
+    for (const p of pts) {
+      ctx.fillStyle = "rgba(56,232,198,.55)";
+      ctx.beginPath(); ctx.arc(p.x, p.y, 1.4, 0, Math.PI * 2); ctx.fill();
+    }
+    if (!reduceMotion) requestAnimationFrame(draw);
+  }
+  draw();
+}
+function initClock() {
+  function tick() {
+    const d = new Date();
+    $("clock").textContent = d.toTimeString().slice(0, 8);
+  }
+  tick(); setInterval(tick, 1000);
+}
+
+/* ---------- copy buttons ---------- */
+function initCopy() {
+  document.querySelectorAll("code").forEach((c) => {
+    c.title = "点击复制";
+    c.style.cursor = "pointer";
+    c.addEventListener("click", () => {
+      const text = c.textContent;
+      if (navigator.clipboard) navigator.clipboard.writeText(text).then(() => toast("已复制：" + text));
+    });
+  });
+}
+
+/* ---------- init ---------- */
+async function init() {
+  initBackground(); initClock(); initCopy();
+  renderLatency();
+  try {
+    const meta = await api("GET", "/api/meta");
+    state.meta = meta;
+    state.fields = meta.sim.fields;
+    state.base = "median"; state.baseLabel = "中位客户";
+    state.values = {};
+    state.fields.forEach((f) => { state.values[f.key] = f.median; });
+    state.threshold = meta.balanced_threshold;
+    $("th-slider").value = meta.balanced_threshold;
+    $("th-val").textContent = meta.balanced_threshold.toFixed(2);
+    $("th-note").textContent = meta.balanced_threshold.toFixed(2);
+    renderMetaPanels(meta);
+    renderPresets(); renderFields(); updateBaseTag();
+    state.roc = buildRoc(meta.test_points.y, meta.test_points.p);
+    drawRoc(state.roc, state.threshold);
+    renderTbStats();
+    await predict();
+    const tr = await api("GET", "/api/threshold?t=" + meta.balanced_threshold);
+    renderThreshold(tr);
+  } catch (err) {
+    $("svc-pill").className = "pill err"; $("svc-pill").innerHTML = "<i></i>后端未连接";
+    $("model-info").textContent = "连接失败：" + err.message + "。请确认已运行 python start.py web 或 python webapp.py。";
+    toast("无法连接后端：" + err.message, 5000);
+  }
+  // events
+  $("btn-median").addEventListener("click", () => {
+    state.base = "median"; state.baseLabel = "中位客户"; setPresetUi(null);
+    const vals = {}; state.fields.forEach((f) => { vals[f.key] = f.median; });
+    syncFields(vals); updateBaseTag(); predict();
+  });
+  $("btn-random").addEventListener("click", () => {
+    api("POST", "/api/test/draw", {}).then((c) => {
+      state.base = "case:" + c.id; state.baseLabel = "真实客户 #" + c.id; setPresetUi(null);
+      syncFields(c.fields); updateBaseTag(); predict();
+      toast("已载入真实客户 #" + c.id + " 的 11 个字段");
+    }).catch((e) => toast("载入失败：" + e.message));
+  });
+  $("btn-rerun").addEventListener("click", predict);
+  $("tb-draw").addEventListener("click", tbDraw);
+  $("tb-score").addEventListener("click", tbScore);
+  $("tb-reveal").addEventListener("click", tbReveal);
+  $("tb-batch").addEventListener("click", tbBatch);
+  $("tb-reset").addEventListener("click", tbReset);
+  $("th-slider").addEventListener("input", thresholdRequest);
+  const fi = $("csv-file");
+  fi.addEventListener("change", () => setUploadFile(fi.files[0]));
+  const drop = $("drop");
+  ["dragover", "dragenter"].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add("drag"); }));
+  ["dragleave", "drop"].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove("drag"); }));
+  drop.addEventListener("drop", (e) => { if (e.dataTransfer.files.length) setUploadFile(e.dataTransfer.files[0]); });
+  $("up-run").addEventListener("click", runUpload);
+  $("up-dl").addEventListener("click", downloadCsv);
+  window.addEventListener("beforeunload", () => {});
+}
+init();
+</script>
+</body>
+</html>

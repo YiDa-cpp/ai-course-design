@@ -529,6 +529,7 @@ table(
         ["最终评估", "src/evaluate_final.py", "阈值扫描、风险分级、SHAP、误差分析与测试集评估"],
         ["批量预测", "src/predict.py", "加载模型、特征对齐、概率与风险等级输出"],
         ["交互演示", "app/streamlit_app.py", "单条表单、批量上传与结果下载"],
+        ["动态指挥舱", "webapp.py / webapp.html", "本地 HTTP 服务 + 深色监控大屏：实时预测、Top8 SHAP、真实样本测试台、阈值实验室、CSV 批量"],
         ["静态展示", "index.html", "一页式展示：交互阈值滑块、连线 ROC/PR 曲线与浏览器内真实模型试算"],
         ["模型导出", "tools/export_web_model.py / tools/web_model.js", "把最终树模型导出为 JSON 与浏览器端推理实现"],
     ],
@@ -925,8 +926,9 @@ TREE = [
     ("├─ models/", "基线、调参模型、最终 XGBoost 与全量重训模型"),
     ("├─ data_dictionary.md", "201 个字段的数据字典"),
     ("├─ index.html", "一页式静态展示页"),
+    ("├─ webapp.py 与 webapp.html", "动态 Web 指挥舱（实时推理 + SHAP + 测试台 + 阈值 + CSV）"),
     ("├─ start.py 与 启动项目.bat", "一键启动器与双击菜单"),
-    ("├─ 使用教程.md", "启动器与四种使用方式"),
+    ("├─ 使用教程.md", "启动器与五种使用方式"),
     ("├─ 模型测试指南.md", "五层测试方法与通过标准"),
     ("└─ README.md", "快速开始、结果与已知问题"),
 ]
@@ -942,6 +944,7 @@ code_block([
     "python tools/export_web_model.py",
     "python -m src.evaluate_final",
     "python tools/build_site.py",
+    "python start.py web",
     "python -m src.predict --input data/raw/train.csv --output reports/pred.csv",
     "python -m unittest discover -s tests -v",
     "python start.py check",
@@ -952,7 +955,7 @@ body(
     "reports/tables/threshold_analysis.csv（86 个阈值点）；reports/tables/experiments.csv（E01–E11 实验记录）；"
     "reports/tables/web_model.json 与 web_test_cases.json（浏览器端可推理的模型与 30 条测试台样本）；"
     "reports/figures/01–19、20_architecture.png 与 20_feature_importance.png（报告图表）；"
-    "index.html（静态展示页）；start.py 与 启动项目.bat（一键启动器）；"
+    "index.html（静态展示页）；webapp.py 与 webapp.html（动态 Web 指挥舱）；start.py 与 启动项目.bat（一键启动器）；"
     "银行信贷逾期预测_课程设计报告.docx、银行信贷逾期预测_操作手册.docx 与模型测试指南.md。",
     size=10.5,
     align=WD_ALIGN_PARAGRAPH.LEFT,

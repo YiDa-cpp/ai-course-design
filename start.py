@@ -4,6 +4,7 @@
 
 用法（在项目根目录执行）：
     python start.py                    # 交互菜单（推荐）
+    python start.py web                # 动态 Web 指挥舱 http://127.0.0.1:8600（推荐）
     python start.py demo               # 打开 index.html + 启动 app.py（单笔 + SHAP）
     python start.py demo --app full    # 打开 index.html + 启动 app/streamlit_app.py（单条 + 批量上传）
     python start.py site               # 只打开静态展示页 index.html
@@ -43,6 +44,8 @@ REQUIRED_IMPORTS = [
 CHECK_FILES = [
     ("数据 data/raw/train.csv", "data/raw/train.csv"),
     ("最终模型 models/final_model_full.joblib", "models/final_model_full.joblib"),
+    ("动态 Web 服务 webapp.py", "webapp.py"),
+    ("动态 Web 页面 webapp.html", "webapp.html"),
     ("静态展示页 index.html", "index.html"),
     ("浏览器模型 reports/tables/web_model.json", "reports/tables/web_model.json"),
     ("最终指标 reports/tables/final_metrics.json", "reports/tables/final_metrics.json"),
@@ -102,6 +105,13 @@ def pick_port(start: int = 8501) -> int:
         if port_available(port):
             return port
     raise RuntimeError("8501–8550 端口都被占用，请用 --port 指定其他端口")
+
+
+def pick_web_port(start: int = 8600, span: int = 20) -> int:
+    for port in range(start, start + span):
+        if port_available(port):
+            return port
+    raise RuntimeError(f"{start}–{start + span - 1} 端口都被占用，请用 --port 指定其他端口")
 
 
 def open_url(url: str) -> None:
@@ -203,6 +213,62 @@ def start_app(app_key: str = "single", port: int | None = None, open_browser: bo
     return 0
 
 
+def wait_http(url: str, proc: subprocess.Popen, timeout: float = 45.0) -> bool:
+    """等待任意 HTTP 健康检查地址返回 200。"""
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        if proc.poll() is not None:
+            return False
+        try:
+            with urllib.request.urlopen(url, timeout=1) as resp:
+                if resp.status == 200:
+                    return True
+        except (urllib.error.URLError, OSError):
+            pass
+        time.sleep(0.4)
+    return False
+
+
+def start_web(port: int | None = None, open_browser: bool = True) -> int:
+    """启动动态 Web 指挥舱（webapp.py，实时预测 / SHAP / 测试台 / 阈值实验室 / CSV 批量）。"""
+    web_py = ROOT / "webapp.py"
+    html = ROOT / "webapp.html"
+    if not web_py.exists() or not html.exists():
+        print(f"[缺失] 找不到动态 Web 文件：{web_py if not web_py.exists() else html}")
+        return 1
+
+    py = project_python()
+    if port is None:
+        port = pick_web_port()
+    elif not port_available(port):
+        print(f"端口 {port} 已被占用，请换一个 --port（或去掉 --port 自动选 8600 起的空闲端口）。")
+        return 1
+
+    cmd = [str(py), "webapp.py", "--no-browser", "--port", str(port)]
+    url = f"http://127.0.0.1:{port}"
+    print("\n启动动态 Web 指挥舱（后端实时推理）")
+    print(f"入口文件：webapp.py    地址：{url}")
+    print("页面：实时预测 + SHAP 归因 + 真实样本测试台 + 阈值实验室 + CSV 批量打分。")
+    print("关闭方式：在本窗口按 Ctrl+C，或直接关闭本窗口。\n")
+
+    proc = subprocess.Popen(cmd, cwd=ROOT)
+    try:
+        if wait_http(url + "/api/health", proc):
+            print(f"动态服务已就绪：{url}")
+            if open_browser:
+                open_url(url)
+        elif proc.poll() is not None:
+            print(f"\n[失败] 动态服务启动失败（退出码 {proc.returncode}），请查看上面的报错。")
+        else:
+            print(f"\n[提示] 45 秒内未等到健康检查，可能仍在启动；可稍后手动访问 {url}")
+        proc.wait()
+    except KeyboardInterrupt:
+        print("\n正在停止动态服务 ...")
+    finally:
+        stop_process(proc)
+    return 0
+
+
 def demo(app_key: str = "single", port: int | None = None, open_browser: bool = True) -> int:
     """打开静态展示页，并启动 Streamlit 交互 Demo。"""
     if open_browser:
@@ -298,11 +364,12 @@ def main_menu() -> int:
         print(" 银行贷款逾期预测 · 项目启动器")
         print("=" * 60)
         print(f" 项目目录：{ROOT}")
-        print(" 1. 启动完整演示（推荐）：静态展示页 + app.py（单笔 + SHAP）")
-        print(" 2. 启动完整演示：静态展示页 + app/streamlit_app.py（单条 + 批量上传）")
-        print(" 3. 只打开静态展示页 index.html")
-        print(" 4. 重跑完整训练 / 评估 / 文档流程（约 20–30 分钟）")
-        print(" 5. 环境与产物自检")
+        print(" 1. 启动动态 Web 指挥舱（推荐）：实时推理 + SHAP + 测试台 + 阈值实验室 + CSV")
+        print(" 2. 启动完整演示：静态展示页 + app.py（Streamlit 单笔 + SHAP）")
+        print(" 3. 启动完整演示：静态展示页 + app/streamlit_app.py（单条 + 批量上传）")
+        print(" 4. 只打开静态展示页 index.html（离线可看）")
+        print(" 5. 重跑完整训练 / 评估 / 文档流程（约 20–30 分钟）")
+        print(" 6. 环境与产物自检")
         print(" 0. 退出")
         try:
             choice = input("\n请输入序号：").strip()
@@ -312,17 +379,19 @@ def main_menu() -> int:
         if choice in ("0", "q", "Q"):
             return 0
         if choice == "1":
-            demo("single")
+            start_web()
         elif choice == "2":
-            demo("full")
+            demo("single")
         elif choice == "3":
-            open_site()
+            demo("full")
         elif choice == "4":
-            run_full(False)
+            open_site()
         elif choice == "5":
+            run_full(False)
+        elif choice == "6":
             run_check()
         else:
-            print("无效输入，请输入 0–5。")
+            print("无效输入，请输入 0–6。")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -337,6 +406,10 @@ def build_parser() -> argparse.ArgumentParser:
         sp.add_argument("--port", type=int, default=None,
                         help="Streamlit 端口，默认自动选择 8501 起的空闲端口")
         sp.add_argument("--no-browser", action="store_true", help="不自动打开浏览器")
+    sp_web = sub.add_parser("web")
+    sp_web.add_argument("--port", type=int, default=None,
+                        help="动态 Web 端口，默认自动选择 8600 起的空闲端口")
+    sp_web.add_argument("--no-browser", action="store_true", help="不自动打开浏览器")
     sub.add_parser("site")
     sp_full = sub.add_parser("full")
     sp_full.add_argument("--yes", "-y", action="store_true", help="跳过确认")
@@ -353,6 +426,8 @@ def main(argv: list[str] | None = None) -> int:
             return main_menu()
         if cmd == "demo":
             return demo(args.app, args.port, not args.no_browser)
+        if cmd == "web":
+            return start_web(args.port, not args.no_browser)
         if cmd == "app":
             return start_app(args.app, args.port, not args.no_browser)
         if cmd == "site":

@@ -119,6 +119,31 @@ p{margin:10px 0}
   border-radius:16px;padding:18px 22px;margin-top:20px}
 .callout b{color:var(--ink)}
 
+/* ---------- live console ---------- */
+#live{padding:56px 0;background:
+  radial-gradient(760px 360px at 82% 0%, rgba(78,128,255,.30), transparent 60%),
+  radial-gradient(620px 320px at 6% 100%, rgba(30,197,160,.22), transparent 62%),
+  #060d1d;border-bottom:0}
+#live .sec-head h2{color:#fff}
+#live .sub{color:#a9bbd8}
+#live .sec-num{background:linear-gradient(135deg,#4d86ff,#23c2a4)}
+.live-panel{display:grid;grid-template-columns:1.05fr .95fr;gap:22px}
+.live-card{background:rgba(255,255,255,.055);border:1px solid rgba(255,255,255,.13);border-radius:18px;
+  padding:20px 22px;backdrop-filter:blur(8px);color:#dbe6fa}
+.live-card h4{margin:0 0 8px;font-size:16px;color:#fff}
+.live-card p{margin:0;color:#a9bbd8;font-size:14px}
+.live-card ol{margin:10px 0 0;padding-left:20px;color:#c6d4ea;font-size:14px}
+.live-card ol li{margin:7px 0}
+.live-card code{background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.12);border-radius:6px;
+  padding:1px 6px;color:#9fe8d8;font-size:12.5px}
+.live-url{display:inline-block;margin-top:12px;font-family:Consolas,monospace;font-size:15px;color:#9fe8d8;
+  background:rgba(75,224,192,.10);border:1px dashed rgba(75,224,192,.45);border-radius:10px;padding:6px 12px}
+.live-feats{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
+.live-feat{background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.09);border-radius:12px;padding:10px 12px}
+.live-feat b{display:block;font-size:13.5px;color:#fff}
+.live-feat small{font-size:12px;color:#93a9c8}
+.live-btns{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}
+
 /* ---------- pipeline ---------- */
 .pipe{display:flex;gap:10px;flex-wrap:wrap;margin:8px 0 26px}
 .step{flex:1 1 100px;min-width:100px;background:var(--card);border:1px solid var(--line);
@@ -329,6 +354,7 @@ body{overflow-x:hidden}
     <div class="brand">信贷逾期预测<span> · 课程设计</span></div>
     <ul>
       <li><a href="#overview">概览</a></li>
+      <li><a href="#live">动态系统</a></li>
       <li><a href="#data">数据</a></li>
       <li><a href="#method">方法</a></li>
       <li><a href="#results">结果</a></li>
@@ -349,7 +375,8 @@ body{overflow-x:hidden}
         <h1>银行信贷用户<em>逾期预测</em></h1>
         <p class="lede">从 199 个脱敏字段出发，先筛选、再派生 73 个领域特征（交易结构、放款趋势、还款质量、申请行为），用重复 5×3 折交叉验证与配对检验选出最终模型，并用业务成本曲线、SHAP、交互 ROC/PR、<b>浏览器内真实模型试算</b>与<b>真实样本测试台</b>把模型讲清楚：可复现、可解释、可演示。</p>
         <div class="hero-cta">
-          <a class="btn primary" href="#sim">▶ 在线试算</a>
+          <a class="btn primary" href="#live">⚡ 动态监控大屏</a>
+          <a class="btn ghost" href="#sim">▶ 离线试算</a>
           <a class="btn ghost" href="#test">🔬 模型测试台</a>
           <a class="btn ghost" href="#results">📊 查看结果</a>
         </div>
@@ -383,6 +410,40 @@ body{overflow-x:hidden}
     </div>
   </div>
 </header>
+
+<section id="live">
+  <div class="wrap">
+    <div class="sec-head"><span class="sec-num">00</span><h2>动态 Web 指挥舱：实时推理 · SHAP 归因 · 真实样本测试台</h2></div>
+    <p class="sub">本页是离线展示页（无需联网也能看）。要真正“操作模型”，请启动旁边的动态服务：后端用最终 210 特征 XGBoost 模型实时打分，每次改字段都会即时返回概率、风险等级、审批建议与 Top8 SHAP 贡献；同一套模型还被用来对 30 条真实客户做抽签测试、批量对拍与 CSV 上传。</p>
+    <div class="live-panel">
+      <div class="live-card">
+        <h4>如何启动（30 秒）</h4>
+        <ol>
+          <li>双击项目根目录的 <code>启动项目.bat</code>，在菜单输入 <code>1</code>（或命令行执行 <code>.venv\Scripts\python.exe start.py web</code>）。</li>
+          <li>浏览器自动打开 <span class="live-url">http://127.0.0.1:8600</span>（端口被占用时会自动换 8600–8619）。</li>
+          <li>按 <code>模型测试指南.md</code> 的 5 个步骤操作：切换预设画像 → 拖滑块 → 抽真实客户 → 一键批量 30 条 → 上传自己的 CSV。</li>
+          <li>启动器自动做健康检查；关闭时在窗口按 <code>Ctrl+C</code> 或直接关窗口。</li>
+        </ol>
+        <div class="live-btns">
+          <a class="btn primary" href="模型测试指南.md">📖 打开模型测试指南</a>
+          <a class="btn ghost" href="使用教程.md">🧭 使用教程</a>
+        </div>
+        <p class="tnote" style="color:#8fa6c8;margin-top:12px">也可用 <code>启动项目.bat</code> 选 2/3 启动两条 Streamlit 演示（单笔 + SHAP / 单条 + CSV 批量）；选 4 仅打开本静态页。</p>
+      </div>
+      <div class="live-card">
+        <h4>动态指挥舱里有什么</h4>
+        <div class="live-feats">
+          <div class="live-feat"><b>实时打分管线</b><small>11 个关键字段 + 属性面板，约 70ms/次</small></div>
+          <div class="live-feat"><b>SHAP 归因</b><small>Top8 贡献条，红推高 / 绿拉低，基准值对数几率</small></div>
+          <div class="live-feat"><b>真实样本测试台</b><small>30 条测试集客户，先隐藏标签再揭示</small></div>
+          <div class="live-feat"><b>阈值实验室</b><small>拖阈值实时看通过率 / 召回 / 成本</small></div>
+          <div class="live-feat"><b>CSV 批量打分</b><small>上传任意含 199 原始列的 CSV，下载结果</small></div>
+          <div class="live-feat"><b>实时评分日志</b><small>每条请求记录耗时与等级</small></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
 
 <section id="data">
   <div class="wrap reveal">
@@ -614,11 +675,11 @@ python -m src.predict --input data/raw/train.csv --output reports/pred.csv
       </div>
       <div class="card">
         <h3 style="margin-top:0">一键启动（动态服务）</h3>
-        <pre>python start.py            <span class="c"># 菜单：静态页 / 动态服务 / 自检</span>
-<span class="c"># 或双击 启动项目.bat</span>
-streamlit run app/streamlit_app.py
-<span class="c"># 表单 + CSV 批量 → http://localhost:8501</span></pre>
-        <p class="tnote" style="margin-top:12px">单条表单只需 11 个关键字段，其余字段自动取中位数并派生领域特征；也可上传 CSV 批量打分并下载。</p>
+        <pre>python start.py web         <span class="c"># 动态指挥舱 → http://127.0.0.1:8600</span>
+<span class="c"># 或双击 启动项目.bat，选择 1</span>
+python start.py            <span class="c"># 菜单：动态 / 静态 / Streamlit / 自检</span>
+streamlit run app/streamlit_app.py  <span class="c"># 备用：表单 + CSV → :8501</span></pre>
+        <p class="tnote" style="margin-top:12px">动态指挥舱实时调用最终 210 特征模型；单条表单只需 11 个关键字段，其余字段自动取中位数并派生领域特征；也可上传 CSV 批量打分并下载。</p>
       </div>
     </div>
   </div>
@@ -672,7 +733,7 @@ streamlit run app/streamlit_app.py
       <div class="card"><span class="sno">STEP 1 · 单元测试</span><h4>11 条冒烟测试</h4><p><code class="inline">python -m unittest discover -s tests -v</code> 覆盖风险分级边界、特征对齐、缺失填充、阈值判定不依赖真实模型。</p></div>
       <div class="card"><span class="sno">STEP 2 · 全量指标</span><h4>测试集 1,653 条</h4><p>AUC 0.8055、KS 0.4887、PR-AUC 0.4611、召回 87.0%、精确率 34.7%、F1 0.4956；只评估一次。</p></div>
       <div class="card"><span class="sno">STEP 3 · 交叉验证对比</span><h4>重复 5×3 折（15 折）</h4><p>旧版基线 0.7902 → 最终 XGBoost(调参+领域特征) 0.7943；软投票 Δ+0.0005、p=0.2358 未通过准入，保留最佳单模型。</p></div>
-      <div class="card"><span class="sno">STEP 4 · 交互与批量</span><h4>测试台 / CLI / Streamlit</h4><p>本页抽检、命令行批量打分、Streamlit 表单与 CSV 上传三种方式，共用同一模型与同一阈值。</p></div>
+      <div class="card"><span class="sno">STEP 4 · 交互与批量</span><h4>动态指挥舱 / 测试台 / CLI / Streamlit</h4><p>动态 Web 指挥舱（<code>start.py web</code>）、本页离线测试台、命令行批量打分、Streamlit 表单与 CSV 上传四种方式，共用同一模型与同一阈值。</p></div>
     </div>
     <div class="callout"><b>怎么判断“模型靠不靠谱”？</b> 看排序能力（AUC / KS）、看业务代价（阈值-成本曲线与 5×FN+FP）、看稳定性（重复 5×3 折均值±标准差与配对检验）、看可解释性（SHAP 个体归因与错例分析）。四项都过关，才把模型交给业务。</div>
     <div class="grid2" style="margin-top:22px">
