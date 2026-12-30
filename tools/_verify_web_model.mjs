@@ -25,4 +25,21 @@ if (maxDiff > 1e-6) {
   console.error("FAIL: JS 与 Python 推理不一致");
   process.exit(1);
 }
+// 测试台 30 条真实样本：JS 推理 vs Python 概率
+const tbPath = path.join(root, "reports/tables/web_test_cases.json");
+if (fs.existsSync(tbPath)) {
+  const tb = JSON.parse(fs.readFileSync(tbPath, "utf-8"));
+  let tbMax = 0;
+  tb.cases.forEach((c, i) => {
+    const p = predict(web, c.raw);
+    const d = Math.abs(p - c.py_prob);
+    tbMax = Math.max(tbMax, d);
+    if (d > 1e-6) console.log(`case ${i} (y=${c.y}): js=${p.toFixed(8)} py=${c.py_prob.toFixed(8)} diff=${d.toExponential(3)}`);
+  });
+  console.log(`test bench: ${tb.n} cases (pos=${tb.n_pos}, neg=${tb.n_neg}) max |diff| = ${tbMax.toExponential(3)}`);
+  if (tbMax > 1e-6) {
+    console.error("FAIL: 测试台样本 JS 与 Python 推理不一致");
+    process.exit(1);
+  }
+}
 console.log("OK: JS 推理与 Python 模型一致");

@@ -36,8 +36,10 @@
 │   ├── compare_models.py     # 6 候选重复 CV、配对检验、软投票准入
 │   └── predict.py            # 批量预测 + 风险分级（自动派生领域特征）
 ├── tools/
-│   ├── build_site.py         # 生成 index.html（内联真实模型推理）
-│   ├── export_web_model.py   # 把最终 XGBoost 导出为浏览器可推理 JSON
+│   ├── build_site.py         # 生成 index.html（内联真实模型推理 + 测试台）
+│   ├── export_web_model.py   # 导出最终 XGBoost 与 30 条测试台样本
+│   ├── web_model.js          # 浏览器/Node 共用的离线推理实现
+│   ├── _verify_web_model.mjs # JS 与 Python 对拍
 │   ├── build_report.py       # 生成课程设计报告 docx
 │   └── build_manual.py       # 生成操作手册 docx
 ├── app.py                    # Streamlit 单笔实时预测（11 字段 + 单特征 SHAP）
@@ -46,7 +48,9 @@
 ├── tests/
 │   └── test_predict.py       # 冒烟测试（无需数据）
 ├── data_dictionary.md        # D1 数据字典：201 个字段的含义、类型、缺失率
-├── index.html                # 一页式静态展示页（阈值滑块 + 离线模型模拟）
+├── index.html                # 一页式静态展示页（阈值滑块 + 真实模型试算 + 测试台）
+├── 模型测试指南.md            # 5 层测试方法与通过标准
+├── 使用教程.md                # 启动器与四种使用方式
 ├── requirements.txt
 └── README.md
 ```
@@ -106,7 +110,7 @@ python start.py check                # 自检
 
 ## 在线展示页
 
-`index.html` 是一页式展示：数据 → 方法 → 结果 → 阈值决策（可拖动滑块）→ 可解释 → 演示 → 结论。适合答辩时直接投屏，也可以发给老师看。页面内嵌 730 KB 的真实 XGBoost 模型（`reports/tables/web_model.json`），「演示入口」里可直接拖动 11 个字段离线看概率变化，ROC/PR 曲线由测试集真实预测绘制。
+`index.html` 是一页式展示：数据 → 方法 → 结果 → 阈值决策（可拖动滑块）→ 可解释 → 在线试算 → 模型测试台 → 结论。适合答辩时直接投屏，也可以发给老师看。页面内嵌 730 KB 的真实 XGBoost 模型（`reports/tables/web_model.json`）：「在线试算」可套用 4 个真实客户画像或拖动 11 个字段，支持自动演示；「模型测试台」从测试划分中抽 30 条真实样本（正负各 15），现场打分并与真实标签对照，可一键批量统计混淆矩阵；ROC/PR 曲线由测试集真实预测绘制。
 
 - 本地查看：双击 `index.html` 即可（不需要装 Python，图片与脚本都在仓库里）
 - 部署到 GitHub Pages：仓库 **Settings → Pages → Source 选 Deploy from a branch**，Branch 选 `main`、目录选 `/ (root)`，保存后访问 `https://YiDa-cpp.github.io/ai-course-design/`
@@ -124,6 +128,11 @@ python start.py check                # 自检
 - 正文：`银行信贷逾期预测_操作手册.docx`，含环境安装、四种使用方式（`index.html` / `app.py` / `app/streamlit_app.py` / `python -m src.predict`）、全流程复现命令、关键参数、产物清单、故障排查与演示流程。
 - 仅保留 docx（不再保留 PDF 副本）。
 - 重新生成：`python tools/build_manual.py`。
+
+## 模型测试指南
+
+- 正文：`模型测试指南.md`，覆盖 11 条单元测试、全量评估口径、5×3 折对比、阈值方案、浏览器内模型对拍（误差 3.66×10⁻⁷）与网页测试台 30 条样本（准确率 80.0%，TP13/FN2/FP4/TN11），以及三种演示入口的验证步骤与通过标准。
+- 一键自检：`python start.py check`。
 
 ## 代码完成度
 

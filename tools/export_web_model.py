@@ -211,6 +211,39 @@ def main():
     with open(TABLES / "web_model_check.json", "w", encoding="utf-8") as f:
         json.dump({"rows": rows, "base_raw": med_row_raw, "base_prob": base_prob}, f, ensure_ascii=False)
 
+    # ---------- 模型测试台：测试集真实样本 30 条（15 逾期 / 15 正常） ----------
+    _, _, test_df = split_data(raw)
+    X_raw_te, y_te = split_xy(test_df)
+    rng_tb = np.random.RandomState(C.SEED + 2026)
+    chosen = []
+    for label in (1, 0):
+        idx = np.flatnonzero(y_te.to_numpy() == label)
+        chosen.extend(rng_tb.choice(idx, size=min(15, len(idx)), replace=False).tolist())
+    chosen = sorted(int(i) for i in chosen)
+    X_tb = transform_feature_set(X_raw_te.iloc[chosen], features)
+    tb_probs = model.predict_proba(X_tb)[:, 1]
+    tb_cases = []
+    for k, i in enumerate(chosen):
+        row = X_raw_te.iloc[i]
+        tb_cases.append(
+            {
+                "id": int(i),
+                "raw": {c: (None if pd.isna(row[c]) else float(row[c])) for c in raw_cols},
+                "y": int(y_te.iloc[i]),
+                "py_prob": float(tb_probs[k]),
+            }
+        )
+    tb_payload = {
+        "file": "data/raw/train.csv 测试划分（与 evaluate_final 同一切分，seed=42）",
+        "n": len(tb_cases),
+        "n_pos": int(sum(c["y"] for c in tb_cases)),
+        "n_neg": int(sum(1 - c["y"] for c in tb_cases)),
+        "cases": tb_cases,
+        "note": "测试台样本，仅用于网页交互抽检；全量测试指标见 final_metrics.json",
+    }
+    with open(TABLES / "web_test_cases.json", "w", encoding="utf-8") as f:
+        json.dump(tb_payload, f, ensure_ascii=False, separators=(",", ":"))
+
     web = {
         "features": list(features),
         "raw_columns": raw_cols,
@@ -237,6 +270,7 @@ def main():
     print(f"base_prob={base_prob:.6f}  size={size_kb:.0f} KB")
     print(f"written {TABLES / 'web_model.json'}")
     print(f"written {TABLES / 'web_model_check.json'}")
+    print(f"written {TABLES / 'web_test_cases.json'}  cases={len(tb_cases)} pos={tb_payload['n_pos']} neg={tb_payload['n_neg']}")
 
 
 if __name__ == "__main__":

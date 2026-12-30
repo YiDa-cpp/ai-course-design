@@ -106,6 +106,74 @@ for key, label, lo, hi, step in SIM_FIELDS:
         }
     )
 
+# ---------- 客户画像预设（真实测试样本其余字段 + 11 个可见字段） ----------
+tb_path = TABLES / "web_test_cases.json"
+tb_payload = json.loads(tb_path.read_text(encoding="utf-8")) if tb_path.exists() else None
+tb_cases = tb_payload["cases"] if tb_payload else []
+
+
+def _pick_case(prob: float):
+    if not tb_cases:
+        return None
+    return min(tb_cases, key=lambda c: abs(float(c["py_prob"]) - prob))
+
+
+PRESET_DEFS = [
+    (
+        "优质客户",
+        "D 档 · 通过",
+        0.0223,
+        {"x_002": 27, "x_003": 0, "x_122": 0, "x_127": 2.5, "x_125": 1000, "x_139": 0,
+         "x_142": 0, "x_146": 0, "x_152": 0, "x_188": 0, "x_035": 3},
+    ),
+    (
+        "边缘客户",
+        "C 档 · 拒贷",
+        0.3193,
+        {"x_002": 27, "x_003": 1, "x_122": 5, "x_127": 7.0, "x_125": 9000, "x_139": 0,
+         "x_142": 1, "x_146": 3000, "x_152": 1, "x_188": 0, "x_035": 2},
+    ),
+    (
+        "高风险客户",
+        "B 档 · 拒贷",
+        0.4522,
+        {"x_002": 29, "x_003": 0, "x_122": 6, "x_127": 12.5, "x_125": 48000, "x_139": 11,
+         "x_142": 9, "x_146": 0, "x_152": 0, "x_188": 8, "x_035": 5},
+    ),
+    (
+        "极高风险客户",
+        "A 档 · 拒贷",
+        0.6927,
+        {"x_002": 27, "x_003": 0, "x_122": 6, "x_127": 7.5, "x_125": 23000, "x_139": 9,
+         "x_142": 3, "x_146": 1000, "x_152": 2, "x_188": 1, "x_035": 4},
+    ),
+]
+sim_presets = []
+for name, tag, target, vals in PRESET_DEFS:
+    case = _pick_case(target)
+    if case is None:
+        continue
+    merged = dict(case["raw"])
+    merged.update(vals)
+    sim_presets.append({"name": name, "tag": tag, "values": vals, "raw": merged})
+
+# ---------- 模型测试台：30 条真实测试样本的汇总统计 ----------
+tb_summary = {"n": len(tb_cases), "tp": 0, "fp": 0, "fn": 0, "tn": 0, "pos": 0, "acc": 0.0}
+for c in tb_cases:
+    pred = float(c["py_prob"]) >= float(metrics["balanced_threshold"])
+    y = int(c["y"])
+    tb_summary["pos"] += y
+    if pred and y:
+        tb_summary["tp"] += 1
+    elif pred and not y:
+        tb_summary["fp"] += 1
+    elif (not pred) and y:
+        tb_summary["fn"] += 1
+    else:
+        tb_summary["tn"] += 1
+if tb_summary["n"]:
+    tb_summary["acc"] = (tb_summary["tp"] + tb_summary["tn"]) / tb_summary["n"]
+
 test_points = None
 tp_path = TABLES / "test_predictions.csv"
 if tp_path.exists():
@@ -179,6 +247,8 @@ SITE = {
     "shap": shap_demo,
     "model": web_model,
     "sim": {"fields": sim_fields},
+    "presets": sim_presets,
+    "tb": {"cases": tb_cases, "summary": tb_summary},
     "test_points": test_points,
     "tiers": tiers_json,
     "cost_all_approve": all_approve_cost,
@@ -206,9 +276,9 @@ TEMPLATE = r"""<!DOCTYPE html>
 <meta name="description" content="基于 XGBoost + 领域特征工程的银行信贷逾期预测：数据、特征、模型、阈值、可解释性与在线试算。">
 <style>
 :root{
-  --bg:#f4f7fc; --card:#ffffff; --ink:#13203b; --muted:#5a6b85; --line:#e3e8f1;
-  --blue:#1f5fd6; --teal:#0e8f7e; --red:#cf3f52; --amber:#b7791f; --violet:#6d4bd1;
-  --shadow:0 10px 30px rgba(20,33,61,.08);
+  --bg:#f2f5fb; --card:#ffffff; --ink:#0e1a33; --muted:#5b6c86; --line:#e4e9f2;
+  --blue:#2f6bff; --teal:#0fa588; --red:#e2475f; --amber:#d98a1f; --violet:#7c5cff;
+  --navy:#070f1f; --shadow:0 14px 40px rgba(15,30,65,.10); --shadow-sm:0 6px 18px rgba(15,30,65,.07);
 }
 *{box-sizing:border-box}
 html{scroll-behavior:smooth}
@@ -221,54 +291,101 @@ a:hover{text-decoration:underline}
 .num{font-family:Consolas,"Cascadia Mono",monospace}
 
 /* ---------- progress + nav ---------- */
-#progress{position:fixed;top:0;left:0;height:3px;width:0;background:linear-gradient(90deg,var(--blue),var(--teal));z-index:60}
-nav{position:sticky;top:0;z-index:50;background:rgba(244,247,252,.92);
-  backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
-nav .wrap{display:flex;align-items:center;gap:24px;height:58px}
-nav .brand{font-weight:700;letter-spacing:.02em;color:var(--ink);white-space:nowrap}
-nav .brand span{color:var(--blue)}
-nav ul{display:flex;gap:4px;list-style:none;margin:0 0 0 auto;padding:0;flex-wrap:wrap}
-nav a{display:block;padding:6px 10px;border-radius:8px;color:var(--muted);font-size:14px}
-nav a:hover{background:#e9eef8;color:var(--ink);text-decoration:none}
-nav a.active{color:var(--blue);background:#e6eefc}
+#progress{position:fixed;top:0;left:0;height:3px;width:0;background:linear-gradient(90deg,#6ea0ff,#4be0c0,#b48cff);z-index:60}
+nav{position:sticky;top:0;z-index:50;background:rgba(7,15,31,.88);
+  backdrop-filter:saturate(150%) blur(14px);border-bottom:1px solid rgba(255,255,255,.08)}
+nav .wrap{display:flex;align-items:center;gap:18px;height:60px}
+nav .brand{font-weight:700;letter-spacing:.02em;color:#fff;white-space:nowrap;display:flex;align-items:center;gap:9px}
+nav .brand::before{content:"";width:10px;height:10px;border-radius:3px;
+  background:linear-gradient(135deg,#6ea0ff,#4be0c0);box-shadow:0 0 12px rgba(94,160,255,.85)}
+nav .brand span{color:#8fb4ff}
+nav ul{display:flex;gap:2px;list-style:none;margin:0 0 0 auto;padding:0;flex-wrap:wrap}
+nav a{display:block;padding:7px 10px;border-radius:9px;color:#a9b8d4;font-size:13.5px;transition:background .2s,color .2s}
+nav a:hover{background:rgba(255,255,255,.08);color:#fff;text-decoration:none}
+nav a.active{color:#fff;background:rgba(110,160,255,.20);box-shadow:inset 0 0 0 1px rgba(126,166,255,.35)}
 
 /* ---------- hero ---------- */
 header{position:relative;overflow:hidden;
-  background:radial-gradient(1100px 500px at 85% -10%,#dfe9ff 0%,rgba(223,233,255,0) 60%),
-             radial-gradient(800px 420px at -10% 10%,#e2f6f2 0%,rgba(226,246,242,0) 55%);
-  border-bottom:1px solid var(--line)}
-header .wrap{padding:72px 24px 56px}
-.eyebrow{display:inline-flex;align-items:center;gap:8px;font-size:13px;color:var(--blue);
-  background:#e8f0ff;border:1px solid #d3e1fb;border-radius:999px;padding:4px 12px;font-weight:600}
-h1{font-size:clamp(32px,4.6vw,54px);line-height:1.15;margin:18px 0 10px;letter-spacing:-.01em}
-h1 em{font-style:normal;background:linear-gradient(90deg,var(--blue),var(--teal));
+  color:#eaf1ff;
+  background:
+    radial-gradient(900px 520px at 88% -12%, rgba(78,128,255,.42), transparent 62%),
+    radial-gradient(760px 480px at -8% 8%, rgba(30,197,160,.26), transparent 58%),
+    linear-gradient(155deg,#060d1d 0%,#0a1730 48%,#0f2145 100%);
+  border-bottom:0}
+header::before{content:"";position:absolute;inset:0;pointer-events:none;
+  background-image:linear-gradient(rgba(255,255,255,.045) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.045) 1px,transparent 1px);
+  background-size:46px 46px;mask-image:radial-gradient(900px 500px at 60% 20%,#000 20%,transparent 75%)}
+header .wrap{position:relative;padding:64px 24px 56px}
+.hero-grid{display:grid;grid-template-columns:1.18fr .82fr;gap:36px;align-items:center}
+.eyebrow{display:inline-flex;align-items:center;gap:8px;font-size:12.5px;color:#a9c2ff;
+  background:rgba(126,166,255,.13);border:1px solid rgba(126,166,255,.35);border-radius:999px;padding:4px 13px;font-weight:600}
+h1{font-size:clamp(34px,4.8vw,58px);line-height:1.1;margin:16px 0 12px;letter-spacing:-.02em;color:#fff}
+h1 em{font-style:normal;background:linear-gradient(90deg,#7fa8ff,#4be0c0);
   -webkit-background-clip:text;background-clip:text;color:transparent}
-.lede{font-size:clamp(16px,1.8vw,19px);color:var(--muted);max-width:760px;margin:0}
-.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-top:38px}
-.kpi{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px 20px;box-shadow:var(--shadow)}
-.kpi b{display:block;font-size:clamp(26px,3vw,36px);line-height:1.1;color:var(--ink)}
-.kpi small{display:block;color:var(--muted);font-size:13px;margin-top:6px}
-.kpi .delta{display:inline-block;margin-top:8px;font-size:12px;font-weight:600;color:var(--teal);
-  background:#e6f6f2;border-radius:999px;padding:1px 9px}
+.lede{font-size:clamp(15.5px,1.6vw,18px);color:#b5c5e2;max-width:660px;margin:0}
+.hero-cta{display:flex;gap:12px;flex-wrap:wrap;margin-top:26px}
+.btn{display:inline-flex;align-items:center;gap:8px;padding:11px 20px;border-radius:12px;font-weight:700;
+  font-size:14.5px;border:1px solid transparent;transition:transform .2s,box-shadow .2s,background .2s;cursor:pointer}
+.btn:hover{text-decoration:none;transform:translateY(-2px)}
+.btn.primary{background:linear-gradient(135deg,#4d86ff,#23c2a4);color:#061226;
+  box-shadow:0 12px 28px rgba(47,107,255,.35)}
+.btn.ghost{background:rgba(255,255,255,.06);color:#dfe8fb;border-color:rgba(255,255,255,.18);backdrop-filter:blur(6px)}
+.btn.ghost:hover{background:rgba(255,255,255,.12)}
+.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-top:36px;position:relative;z-index:1}
+.kpi{background:rgba(255,255,255,.055);border:1px solid rgba(255,255,255,.11);border-radius:16px;
+  padding:16px 18px;backdrop-filter:blur(8px);position:relative;overflow:hidden}
+.kpi::after{content:"";position:absolute;left:0;top:0;height:100%;width:3px;
+  background:linear-gradient(180deg,#6ea0ff,#4be0c0)}
+.kpi b{display:block;font-size:clamp(26px,3vw,36px);line-height:1.1;color:#fff}
+.kpi small{display:block;color:#9db0cf;font-size:13px;margin-top:6px}
+.kpi .delta{display:inline-block;margin-top:8px;font-size:12px;font-weight:600;color:#5fe3c0;
+  background:rgba(95,227,192,.13);border-radius:999px;padding:1px 9px}
 .chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:24px}
-.chip{font-size:12.5px;color:#334a6e;background:#ffffff;border:1px solid var(--line);border-radius:999px;padding:4px 12px}
+.chip{font-size:12.5px;color:#c3d1ea;background:rgba(255,255,255,.055);border:1px solid rgba(255,255,255,.12);border-radius:999px;padding:4px 12px}
+
+/* ---------- hero live score card ---------- */
+.hero-card{position:relative;background:linear-gradient(165deg,rgba(255,255,255,.10),rgba(255,255,255,.03));
+  border:1px solid rgba(255,255,255,.14);border-radius:22px;padding:22px;backdrop-filter:blur(12px);
+  box-shadow:0 30px 80px rgba(0,0,0,.35)}
+.hero-card .hc-top{display:flex;justify-content:space-between;align-items:center;gap:8px;
+  font-size:12px;color:#a9bcdc;letter-spacing:.04em}
+.live-dot{display:inline-flex;align-items:center;gap:6px;color:#5fe3c0}
+.live-dot i{width:7px;height:7px;border-radius:50%;background:#4be0c0;box-shadow:0 0 0 0 rgba(75,224,192,.6);animation:pulse 1.8s infinite}
+@keyframes pulse{0%{box-shadow:0 0 0 0 rgba(75,224,192,.55)}70%{box-shadow:0 0 0 9px rgba(75,224,192,0)}100%{box-shadow:0 0 0 0 rgba(75,224,192,0)}}
+.hc-ring{--p:30%;--rc:#4be0c0;width:168px;height:168px;margin:18px auto 6px;border-radius:50%;
+  background:conic-gradient(var(--rc) var(--p),rgba(255,255,255,.08) 0);display:flex;align-items:center;
+  justify-content:center;position:relative;transition:background .6s ease}
+.hc-ring::before{content:"";position:absolute;inset:10px;border-radius:50%;background:#0b1730}
+.hc-ring .hc-val{position:relative;text-align:center}
+.hc-val b{display:block;font-family:Consolas,monospace;font-size:30px;color:#fff;line-height:1.1;transition:color .4s}
+.hc-val small{color:#9cb0d0;font-size:12px}
+.hc-meta{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:14px}
+.hc-meta div{background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.09);border-radius:12px;padding:9px 6px;text-align:center}
+.hc-meta b{display:block;font-size:14.5px;color:#fff}
+.hc-meta small{font-size:11px;color:#93a6c6}
+.hc-foot{margin-top:12px;font-size:11.5px;color:#8296b8;text-align:center;line-height:1.5}
 
 /* ---------- sections ---------- */
-section{padding:64px 0;border-bottom:1px solid var(--line)}
+section{padding:72px 0;border-bottom:1px solid var(--line)}
+section:nth-of-type(even){background:#ffffff}
 section:last-of-type{border-bottom:0}
 .sec-head{display:flex;align-items:baseline;gap:14px;margin-bottom:26px}
-.sec-num{font-family:Consolas,monospace;color:var(--blue);font-weight:700;font-size:14px;
-  background:#e8f0ff;border-radius:8px;padding:3px 8px}
+.sec-num{font-family:Consolas,monospace;color:#fff;font-weight:700;font-size:13px;
+  background:linear-gradient(135deg,var(--blue),var(--teal));border-radius:9px;padding:4px 9px;
+  box-shadow:0 6px 14px rgba(47,107,255,.25)}
 h2{font-size:clamp(22px,2.6vw,30px);margin:0;letter-spacing:-.01em}
 .sub{color:var(--muted);margin:-10px 0 28px;max-width:800px}
 h3{font-size:18px;margin:30px 0 12px}
 p{margin:10px 0}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:22px;align-items:start}
 .grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:18px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:20px;box-shadow:var(--shadow)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:20px;box-shadow:var(--shadow);
+  transition:transform .25s ease,box-shadow .25s ease}
+.card:hover{transform:translateY(-2px);box-shadow:0 20px 46px rgba(15,30,65,.13)}
 .card h4{margin:0 0 8px;font-size:15px}
 .card p{margin:0;color:var(--muted);font-size:14px}
-.callout{background:linear-gradient(120deg,#eaf1ff,#e9f8f4);border:1px solid #d3e1fb;border-radius:16px;padding:18px 22px;margin-top:20px}
+.callout{background:linear-gradient(120deg,#edf3ff,#e8faf5);border:1px solid #d3e1fb;border-left:4px solid var(--blue);
+  border-radius:16px;padding:18px 22px;margin-top:20px}
 .callout b{color:var(--ink)}
 
 /* ---------- pipeline ---------- */
@@ -367,6 +484,62 @@ figcaption b{color:var(--ink)}
 .contrib .c-bar{height:8px;background:#22344f;border-radius:4px;overflow:hidden}
 .contrib .c-bar i{display:block;height:100%;border-radius:4px}
 
+/* ---------- simulator presets + live result ---------- */
+.sim-tool{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+.presets{display:flex;gap:8px;flex-wrap:wrap}
+.preset{border:1px solid var(--line);background:#fff;border-radius:999px;padding:6px 14px;font-size:13px;
+  color:#334a6e;cursor:pointer;font-family:inherit;transition:all .2s}
+.preset:hover{border-color:var(--blue);color:var(--blue)}
+.preset.on{background:linear-gradient(135deg,var(--blue),var(--teal));color:#fff;border-color:transparent;
+  box-shadow:0 6px 16px rgba(47,107,255,.3)}
+.preset small{opacity:.75;margin-left:5px;font-size:11.5px}
+.btn-auto{border:1px dashed #c7d3e8;background:#f7f9fd;border-radius:999px;padding:6px 14px;font-size:13px;
+  color:#334a6e;cursor:pointer;font-family:inherit;transition:all .2s}
+.btn-auto:hover{border-color:var(--teal);color:var(--teal)}
+.btn-auto.on{border-style:solid;border-color:var(--teal);color:var(--teal);background:#eafaf6}
+.preset-hint{font-size:12px;color:var(--muted);margin:12px 0 0;min-height:18px}
+.result{position:sticky;top:76px;background:linear-gradient(160deg,#0a1428,#15294f);
+  border:1px solid rgba(110,160,255,.25)}
+.result.live{animation:resultPulse 1.1s ease}
+@keyframes resultPulse{0%{box-shadow:0 0 0 0 rgba(95,227,192,.45)}100%{box-shadow:0 0 0 18px rgba(95,227,192,0)}}
+
+/* ---------- model test bench ---------- */
+.tb-grid{display:grid;grid-template-columns:1.1fr .9fr;gap:22px;align-items:start}
+.tb-case{background:#f8fafd;border:1px solid var(--line);border-radius:14px;padding:16px}
+.tb-case h4{margin:0 0 6px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.tb-id{font-family:Consolas,monospace;font-size:12px;color:var(--muted);font-weight:400}
+.tb-fields{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:12px 0 0}
+.tb-chip{background:#fff;border:1px solid var(--line);border-radius:10px;padding:8px 10px}
+.tb-chip small{display:block;font-size:11px;color:var(--muted);line-height:1.4}
+.tb-chip b{font-family:Consolas,monospace;font-size:15px;color:var(--ink)}
+.tb-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}
+.tb-res{margin-top:14px;border-radius:14px;border:1px solid var(--line);background:#fff;padding:14px 16px;min-height:86px}
+.tb-res .tb-big{font-family:Consolas,monospace;font-size:26px;font-weight:700}
+.tb-tag{display:inline-block;font-size:11.5px;border-radius:999px;padding:2px 9px;margin-left:4px;font-weight:600}
+.tb-tag.ok{background:#e6f7f3;color:#0b8a72}
+.tb-tag.bad{background:#fdecef;color:#c53048}
+.tb-tag.warn{background:#fff3df;color:#a56812}
+.tb-tag.info{background:#e8f0ff;color:#2456c9}
+.tb-stats{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:12px}
+.tb-stat{background:#f8fafd;border:1px solid var(--line);border-radius:12px;padding:10px 6px;text-align:center}
+.tb-stat b{display:block;font-family:Consolas,monospace;font-size:21px;line-height:1.2}
+.tb-stat small{font-size:11.5px;color:var(--muted)}
+.tb-bar{height:10px;border-radius:999px;background:#e8edf6;overflow:hidden;margin-top:12px}
+.tb-bar i{display:block;height:100%;width:0;border-radius:999px;
+  background:linear-gradient(90deg,var(--blue),var(--teal));transition:width .35s ease}
+.tb-conf{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:12px}
+.tb-conf div{background:#f8fafd;border:1px solid var(--line);border-radius:10px;padding:8px 4px;text-align:center}
+.tb-conf b{display:block;font-family:Consolas,monospace;font-size:18px}
+.tb-conf small{font-size:11px;color:var(--muted)}
+.tb-log{margin-top:8px;max-height:200px;overflow:auto;font-size:12.5px}
+.tb-log table{font-size:12.5px;box-shadow:none;border:1px solid var(--line)}
+.tb-log th,.tb-log td{padding:6px 8px}
+.tb-empty{color:var(--muted);font-size:13px;padding:10px 0;text-align:center}
+.steps4{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-top:22px}
+.steps4 .card{padding:16px}
+.steps4 .sno{font-family:Consolas,monospace;color:var(--teal);font-weight:700;font-size:11.5px}
+.steps4 h4{margin:4px 0 6px}
+
 /* ---------- code ---------- */
 pre{background:#0f1b33;color:#e6edf8;border-radius:14px;padding:18px 20px;overflow:auto;
   font-family:Consolas,"Cascadia Mono",monospace;font-size:13px;line-height:1.65}
@@ -394,7 +567,8 @@ footer .wrap{display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap}
 /* ---------- responsive ---------- */
 @media (max-width:900px){
   .kpis{grid-template-columns:repeat(2,1fr)}
-  .grid2,.grid3,.lab,.sim,.sim-fields{grid-template-columns:1fr}
+  .grid2,.grid3,.lab,.sim,.sim-fields,.hero-grid,.tb-grid{grid-template-columns:1fr}
+  .tb-fields,.tb-stats,.tb-conf,.steps4{grid-template-columns:repeat(2,1fr)}
   nav ul{display:none}
   table{display:block;overflow-x:auto;-webkit-overflow-scrolling:touch}
   .readouts{grid-template-columns:1fr 1fr}
@@ -427,9 +601,10 @@ body{overflow-x:hidden}
       <li><a href="#data">数据</a></li>
       <li><a href="#method">方法</a></li>
       <li><a href="#results">结果</a></li>
-      <li><a href="#threshold">阈值决策</a></li>
+      <li><a href="#threshold">阈值</a></li>
       <li><a href="#explain">可解释</a></li>
-      <li><a href="#sim">在线试算</a></li>
+      <li><a href="#sim">试算</a></li>
+      <li><a href="#test">测试台</a></li>
       <li><a href="#end">结论</a></li>
     </ul>
   </div>
@@ -437,9 +612,28 @@ body{overflow-x:hidden}
 
 <header id="overview">
   <div class="wrap">
-    <span class="eyebrow">人工智能课程设计 · 第 2 题 · 结构化风控建模</span>
-    <h1>银行信贷用户<em>逾期预测</em></h1>
-    <p class="lede">从 199 个脱敏字段出发，先筛选、再派生 __N_DOMAIN__ 个领域特征（交易结构、放款趋势、还款质量、申请行为），用重复 5×3 折交叉验证与配对检验选出最终模型，并用业务成本曲线、SHAP、测试集交互 ROC/PR 与<b>浏览器内真实模型试算</b>把模型讲清楚：可复现、可解释、可演示。</p>
+    <div class="hero-grid">
+      <div>
+        <span class="eyebrow">人工智能课程设计 · 第 2 题 · 结构化风控建模</span>
+        <h1>银行信贷用户<em>逾期预测</em></h1>
+        <p class="lede">从 199 个脱敏字段出发，先筛选、再派生 __N_DOMAIN__ 个领域特征（交易结构、放款趋势、还款质量、申请行为），用重复 5×3 折交叉验证与配对检验选出最终模型，并用业务成本曲线、SHAP、交互 ROC/PR、<b>浏览器内真实模型试算</b>与<b>真实样本测试台</b>把模型讲清楚：可复现、可解释、可演示。</p>
+        <div class="hero-cta">
+          <a class="btn primary" href="#sim">▶ 在线试算</a>
+          <a class="btn ghost" href="#test">🔬 模型测试台</a>
+          <a class="btn ghost" href="#results">📊 查看结果</a>
+        </div>
+      </div>
+      <div class="hero-card" aria-label="实时风险评分卡示例">
+        <div class="hc-top"><span>LIVE · 离线真实模型</span><span class="live-dot"><i></i>浏览器内推理</span></div>
+        <div class="hc-ring" id="hero-ring"><div class="hc-val"><b id="hero-prob">—</b><small>违约概率</small></div></div>
+        <div class="hc-meta">
+          <div><b id="hero-grade">—</b><small>风险等级</small></div>
+          <div><b id="hero-dec">—</b><small>审批建议</small></div>
+          <div><b id="hero-name">—</b><small>样本画像</small></div>
+        </div>
+        <div class="hc-foot">内置最终 XGBoost 700 棵树 · JS 与 Python 推理误差 &lt; 1e-6 · 每 2.6 秒轮播真实客户样本</div>
+      </div>
+    </div>
     <div class="kpis">
       <div class="kpi"><b data-count="__TEST_AUC__" data-dec="4">__TEST_AUC__</b><small>测试集 AUC（只评估一次）</small>__TEST_AUC_DELTA__</div>
       <div class="kpi"><b data-count="__TEST_KS__" data-dec="4">__TEST_KS__</b><small>测试集 KS</small>__TEST_KS_DELTA__</div>
@@ -454,6 +648,7 @@ body{overflow-x:hidden}
       <span class="chip">成本敏感阈值 5×FN + 1×FP</span>
       <span class="chip">SHAP 个体解释</span>
       <span class="chip">在线试算：浏览器内真实 XGBoost 推理</span>
+      <span class="chip">30 条真实样本测试台</span>
     </div>
   </div>
 </header>
@@ -648,14 +843,19 @@ body{overflow-x:hidden}
 
 <section id="sim">
   <div class="wrap reveal">
-    <div class="sec-head"><span class="sec-num">06</span><h2>在线试算：拖动字段，看风险怎么变</h2></div>
-    <p class="sub">下面的试算器在浏览器本地运行：直接内置<b>最终 XGBoost 模型</b>（树结构导出为数组，逐棵树遍历求和 → sigmoid），页面提供的 11 个关键字段可拖动，其余 188 个原始字段取训练集中位数，并自动派生领域特征。数值与 Python 模型的推理结果一致（误差 &lt; 1e-6），可复现。</p>
+    <div class="sec-head"><span class="sec-num">06</span><h2>在线试算：选画像、拖字段、自动演示</h2></div>
+    <p class="sub">下面的试算器在浏览器本地运行：直接内置<b>最终 XGBoost 模型</b>（树结构导出为数组，逐棵树遍历求和 → sigmoid）。11 个关键字段可拖动；点击画像按钮可一键套用真实客户样本（其余 188 个字段取该样本取值），默认其余字段取训练集中位数并自动派生领域特征。数值与 Python 模型的推理结果一致（误差 &lt; 1e-6）。</p>
     <div class="sim">
       <div class="card">
+        <div class="sim-tool">
+          <div class="presets" id="sim-presets"></div>
+          <button class="btn-auto" id="sim-auto" type="button">▶ 自动演示</button>
+        </div>
         <div class="sim-fields" id="sim-fields"></div>
+        <p class="preset-hint" id="sim-hint">当前为「中位客户」：11 个字段取训练集中位数，其余字段同样取中位数。</p>
         <p class="tnote" style="margin-top:12px">真实最终模型 · 重复 5×3 折 CV AUC __BEST_CV__；等级阈值与判定阈值沿用生产模型（A ≥ __RISK_A__ / B ≥ __RISK_B__ / C ≥ __RISK_C__，拒贷阈值 __BALANCED_T__）。</p>
       </div>
-      <div class="result">
+      <div class="result" id="sim-result">
         <div class="r-top">
           <svg class="gauge" viewBox="0 0 200 112" aria-hidden="true">
             <path class="track" d="M 20 100 A 80 80 0 0 1 180 100" pathLength="100"></path>
@@ -668,7 +868,7 @@ body{overflow-x:hidden}
           </div>
         </div>
         <div class="r-detail" id="sim-note"></div>
-        <div class="r-sub" style="margin-top:10px">单字段局部效应（仅改变该字段、其余取中位数，对 log-odds 的贡献）</div>
+        <div class="r-sub" style="margin-top:10px">单字段局部效应（该字段相对当前基准画像的贡献，对 log-odds）</div>
         <div class="contrib" id="sim-contrib"></div>
       </div>
     </div>
@@ -679,13 +879,88 @@ body{overflow-x:hidden}
 python -m src.predict --input data/raw/train.csv --output reports/pred.csv
 
 <span class="c"># 输出：probability / risk_grade / decision</span>
-<span class="c"># 208 个特征自动对齐（含领域衍生），user_id、y 自动忽略</span></pre>
+<span class="c"># __N_FEATURES__ 个特征自动对齐（含领域衍生），user_id、y 自动忽略</span></pre>
       </div>
       <div class="card">
-        <h3 style="margin-top:0">完整模型（Streamlit）</h3>
-        <pre>streamlit run app/streamlit_app.py
-<span class="c"># 浏览器打开 http://localhost:8501</span></pre>
-        <p class="tnote" style="margin-top:12px">单条表单填 12 个关键字段即可交给真实模型推理；也可上传 CSV 批量打分并下载。</p>
+        <h3 style="margin-top:0">一键启动（动态服务）</h3>
+        <pre>python start.py            <span class="c"># 菜单：静态页 / 动态服务 / 自检</span>
+<span class="c"># 或双击 启动项目.bat</span>
+streamlit run app/streamlit_app.py
+<span class="c"># 表单 + CSV 批量 → http://localhost:8501</span></pre>
+        <p class="tnote" style="margin-top:12px">单条表单只需 11 个关键字段，其余字段自动取中位数并派生领域特征；也可上传 CSV 批量打分并下载。</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="test">
+  <div class="wrap reveal">
+    <div class="sec-head"><span class="sec-num">07</span><h2>模型测试台：抽真实客户，现场检验模型</h2></div>
+    <p class="sub">从测试划分中随机抽出 __TB_N__ 条真实样本（<b>__TB_POS__</b> 条逾期 / <b>__TB_N__ - __TB_POS__</b> 条正常）。点击“抽取”隐藏真实标签，由浏览器内真实 XGBoost 现场打分，再翻开真实标签对照；也可以一键批量测完 30 条，直接看混淆矩阵与错误样本。判定阈值 __BALANCED_T__。</p>
+    <div class="tb-grid">
+      <div class="card">
+        <h4 style="margin:0 0 4px">① 抽检真实客户（测试集样本）</h4>
+        <p class="tnote" style="margin:0 0 10px">样本来自 <code class="inline">data/raw/train.csv</code> 的测试划分（与 evaluate_final.py 同一切分，seed=42）。</p>
+        <div class="tb-case" id="tb-case">
+          <div class="tb-empty">点击下方按钮抽取一位真实客户</div>
+        </div>
+        <div class="tb-actions">
+          <button class="btn primary" id="tb-draw" type="button" style="padding:9px 16px;font-size:13.5px">🎲 抽取一条真实客户</button>
+          <button class="btn ghost" id="tb-run" type="button" style="padding:9px 16px;font-size:13.5px;color:#334a6e;background:#f7f9fd;border-color:#c7d3e8">▶ 用模型打分</button>
+          <button class="btn ghost" id="tb-reset" type="button" style="padding:9px 16px;font-size:13.5px;color:#334a6e;background:#f7f9fd;border-color:#c7d3e8">↺ 重置</button>
+        </div>
+        <div class="tb-res" id="tb-res"><div class="tb-empty">尚未抽取样本</div></div>
+      </div>
+      <div class="card">
+        <h4 style="margin:0 0 4px">② 测试统计（已测 <b id="tb-count">0</b> / __TB_N__ 条）</h4>
+        <div class="tb-stats">
+          <div class="tb-stat"><b id="tb-acc">—</b><small>判断准确率</small></div>
+          <div class="tb-stat"><b id="tb-miss" style="color:var(--red)">0</b><small>漏判坏客户</small></div>
+          <div class="tb-stat"><b id="tb-fals" style="color:var(--amber)">0</b><small>误拒好客户</small></div>
+          <div class="tb-stat"><b id="tb-p-prob" style="color:var(--teal)">—</b><small>JS/Python 最大误差</small></div>
+        </div>
+        <div class="tb-bar"><i id="tb-bar"></i></div>
+        <div class="tb-conf">
+          <div><b id="tb-tp">0</b><small>TP 坏客户被拒</small></div>
+          <div><b id="tb-fn" style="color:var(--red)">0</b><small>FN 坏客户漏过</small></div>
+          <div><b id="tb-fp" style="color:var(--amber)">0</b><small>FP 好客户被拒</small></div>
+          <div><b id="tb-tn" style="color:var(--teal)">0</b><small>TN 好客户通过</small></div>
+        </div>
+        <div class="tb-actions">
+          <button class="btn primary" id="tb-batch" type="button" style="padding:9px 16px;font-size:13.5px">⚡ 一键批量测完 30 条</button>
+          <button class="btn ghost" id="tb-reset2" type="button" style="padding:9px 16px;font-size:13.5px;color:#334a6e;background:#f7f9fd;border-color:#c7d3e8">↺ 重置</button>
+        </div>
+        <p class="tnote">30 条抽检样本的离线参考：准确率 __TB_ACC__（TP __TB_TP__ / FN __TB_FN__ / FP __TB_FP__ / TN __TB_TN__）。全量测试集 1,653 条一次评估：AUC __TEST_AUC__ / KS __TEST_KS__ / PR-AUC __TEST_PR__。小样本准确率波动大，不能替代全量指标。</p>
+      </div>
+    </div>
+    <div class="card" style="margin-top:22px">
+      <h4 style="margin:0 0 6px">③ 抽检记录</h4>
+      <div class="tb-log" id="tb-log"><div class="tb-empty">还没有抽检记录</div></div>
+    </div>
+    <div class="steps4">
+      <div class="card"><span class="sno">STEP 1 · 单元测试</span><h4>11 条冒烟测试</h4><p><code class="inline">python -m unittest discover -s tests -v</code> 覆盖风险分级边界、特征对齐、缺失填充、阈值判定不依赖真实模型。</p></div>
+      <div class="card"><span class="sno">STEP 2 · 全量指标</span><h4>测试集 1,653 条</h4><p>AUC __TEST_AUC__、KS __TEST_KS__、PR-AUC __TEST_PR__、召回 __TEST_REC__、精确率 __TEST_PREC__、F1 __TEST_F1__；只评估一次。</p></div>
+      <div class="card"><span class="sno">STEP 3 · 交叉验证对比</span><h4>重复 5×3 折（15 折）</h4><p>旧版基线 0.7902 → 最终 __BEST_MODEL__ __BEST_CV__；软投票 Δ+0.0005、p=0.2358 未通过准入，保留最佳单模型。</p></div>
+      <div class="card"><span class="sno">STEP 4 · 交互与批量</span><h4>测试台 / CLI / Streamlit</h4><p>本页抽检、命令行批量打分、Streamlit 表单与 CSV 上传三种方式，共用同一模型与同一阈值。</p></div>
+    </div>
+    <div class="callout"><b>怎么判断“模型靠不靠谱”？</b> 看排序能力（AUC / KS）、看业务代价（阈值-成本曲线与 5×FN+FP）、看稳定性（重复 5×3 折均值±标准差与配对检验）、看可解释性（SHAP 个体归因与错例分析）。四项都过关，才把模型交给业务。</div>
+    <div class="grid2" style="margin-top:22px">
+      <div class="card">
+        <h3 style="margin-top:0">命令行验证</h3>
+        <pre>python -m unittest discover -s tests -v   <span class="c"># 11 条单测</span>
+python -m src.predict --input data/raw/train.csv --output reports/pred.csv
+python start.py check                       <span class="c"># 环境 + 文件 + 单测自检</span></pre>
+        <p class="tnote">批量输出 probability / risk_grade / decision；网页测试台、CLI 与 Streamlit 共用同一份模型与阈值。</p>
+      </div>
+      <div class="card">
+        <h3 style="margin-top:0">更多测试方法</h3>
+        <p>完整步骤、测试用例表与判读标准见仓库 <code class="inline">模型测试指南.md</code>。</p>
+        <ul class="clean" style="margin-top:8px">
+          <li>单测 &amp; 边界值：阈值边界、NaN、缺失/多余字段。</li>
+          <li>全量 / 交叉验证：AUC、KS、PR-AUC、F1、召回、精确率。</li>
+          <li>业务测试：阈值方案（0.07 / 0.13 / 0.29）与 5×FN+FP 成本。</li>
+          <li>交互 &amp; 批量：网页抽检 30 条、CLI 与 Streamlit 上传 CSV。</li>
+        </ul>
       </div>
     </div>
   </div>
@@ -693,11 +968,11 @@ python -m src.predict --input data/raw/train.csv --output reports/pred.csv
 
 <section id="end">
   <div class="wrap reveal">
-    <div class="sec-head"><span class="sec-num">07</span><h2>结论与局限</h2></div>
+    <div class="sec-head"><span class="sec-num">08</span><h2>结论与局限</h2></div>
     <div class="grid3">
-      <div class="card"><h4>做到了什么</h4><p>测试集 AUC __TEST_AUC__ / KS __TEST_KS__，重复 5×3 折 CV AUC __BEST_CV__；阈值三档可选，SHAP 能解释到个体，预测脚本、浏览器内真实模型试算与交互 ROC/PR 均可复现。</p></div>
+      <div class="card"><h4>做到了什么</h4><p>测试集 AUC __TEST_AUC__ / KS __TEST_KS__，重复 5×3 折 CV AUC __BEST_CV__；阈值三档可选，SHAP 能解释到个体，预测脚本、浏览器内真实模型试算、交互 ROC/PR 与 30 条真实样本测试台均可复现。</p></div>
       <div class="card"><h4>关键决策</h4><p>用重复交叉验证和配对检验选模型；用成本曲线而不是 accuracy 选阈值；用分位数绕开概率未校准；用无标签领域特征提升排序能力。</p></div>
-      <div class="card"><h4>局限</h4><p>11k 样本、特征脱敏、无时间外验证；概率未校准；突变型风险靠现有特征抓不住；在线试算只暴露 11 个关键字段，其余字段取中位数，不代表完整客户画像。</p></div>
+      <div class="card"><h4>局限</h4><p>11k 样本、特征脱敏、无时间外验证；概率未校准；突变型风险靠现有特征抓不住；在线试算只暴露 11 个关键字段，默认其余字段取中位数（套用真实画像预设时取该样本取值），不代表完整客户画像。</p></div>
     </div>
     <p style="margin-top:22px">
       <span class="tag">Python 3.12</span><span class="tag">XGBoost 3.4</span><span class="tag">scikit-learn 1.10</span>
@@ -924,16 +1199,52 @@ if (CV) {
   drawCurve();
 }
 
-/* ---------- online simulator: real final XGBoost (WebModel, browser-side) ---------- */
+/* ---------- shared helpers ---------- */
 const MODEL = SITE.model;
 const SIM = SITE.sim.fields;
+const DEC = SITE.balanced_threshold;
+const PRESETS = SITE.presets || [];
+const baseProb = MODEL.base_prob;
+const logitOf = (p) => Math.log(p / (1 - p));
+const gradeColorDark = { A: "#ff6b81", B: "#ffb454", C: "#6ea0ff", D: "#4be0c0" };
+const gradeColorLight = { A: "#cf3f52", B: "#e08a3c", C: "#4c78a8", D: "#3fa37a" };
+const decisionOf = (p) => (p >= DEC ? "拒贷" : "通过");
+const reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+/* ---------- hero live score card ---------- */
+function heroRaw(pr) {
+  const raw = Object.assign({}, MODEL.raw_medians, pr.raw || {});
+  SIM.forEach((f) => { if (pr.values && pr.values[f.key] !== undefined) raw[f.key] = pr.values[f.key]; });
+  return raw;
+}
+function renderHero(i) {
+  if (!PRESETS.length) return;
+  const pr = PRESETS[i % PRESETS.length];
+  const p = WebModel.evaluate(MODEL, heroRaw(pr)).prob;
+  const g = gradeOf(p);
+  const ring = $("hero-ring");
+  ring.style.setProperty("--p", Math.max(p, 0.01) * 100 + "%");
+  ring.style.setProperty("--rc", gradeColorDark[g]);
+  $("hero-prob").textContent = pct(p);
+  $("hero-grade").textContent = g + " 档";
+  $("hero-grade").style.color = gradeColorDark[g];
+  $("hero-dec").textContent = decisionOf(p);
+  $("hero-name").textContent = pr.name;
+}
+let heroIdx = 0;
+renderHero(0);
+if (PRESETS.length > 1 && !reduceMotion) {
+  setInterval(() => { heroIdx = (heroIdx + 1) % PRESETS.length; renderHero(heroIdx); }, 2600);
+}
+
+/* ---------- online simulator (presets + sliders + autoplay) ---------- */
 const simWrap = $("sim-fields");
 const state = {};
-const gradeColor = { A: "#cf3f52", B: "#e08a3c", C: "#4c78a8", D: "#3fa37a" };
-const DEC = SITE.balanced_threshold;
-const baseProb = MODEL.base_prob;
-const baseLogit = Math.log(baseProb / (1 - baseProb));
-const logitOf = (p) => Math.log(p / (1 - p));
+const simEls = {};
+const presetWrap = $("sim-presets");
+let simBaseRaw = Object.assign({}, MODEL.raw_medians);
+let presetName = null;
+let autoTimer = null;
 SIM.forEach((f) => {
   state[f.key] = f.median;
   const id = "sim-" + f.key;
@@ -942,34 +1253,72 @@ SIM.forEach((f) => {
   d.innerHTML = '<label for="' + id + '"><span>' + f.label + '</span><output id="' + id + '-out">' + fmt(f.median) + "</output></label>" +
     '<input type="range" id="' + id + '" min="' + f.min + '" max="' + f.max + '" step="' + f.step + '" value="' + f.median + '">';
   simWrap.appendChild(d);
-  d.querySelector("input").addEventListener("input", (e) => {
+  const inp = d.querySelector("input");
+  simEls[f.key] = { input: inp, out: $(id + "-out") };
+  inp.addEventListener("input", (e) => {
     state[f.key] = parseFloat(e.target.value);
-    $(id + "-out").textContent = fmt(state[f.key]);
+    simEls[f.key].out.textContent = fmt(state[f.key]);
+    stopAuto();
+    setPresetUi(null, true);
     renderSim();
   });
 });
-function renderSim() {
-  const raw = Object.assign({}, MODEL.raw_medians);
+PRESETS.forEach((pr) => {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = "preset";
+  b.dataset.name = pr.name;
+  b.innerHTML = pr.name + " <small>" + pr.tag + "</small>";
+  b.addEventListener("click", () => { stopAuto(); applyPreset(pr); });
+  presetWrap.appendChild(b);
+});
+function setPresetUi(name, updateHint) {
+  presetName = name;
+  presetWrap.querySelectorAll(".preset").forEach((b) => b.classList.toggle("on", b.dataset.name === name));
+  if (updateHint) {
+    $("sim-hint").textContent = name
+      ? "当前画像：" + name + "（11 个字段取自真实样本并取整，其余 188 个字段取该样本原值；可继续拖动微调）"
+      : "已手动调整：11 个字段按当前值，其余 188 个字段取训练集中位数。";
+  }
+}
+function applyPreset(pr) {
+  simBaseRaw = Object.assign({}, MODEL.raw_medians, pr.raw || {});
+  SIM.forEach((f) => {
+    const v = pr.values && pr.values[f.key] !== undefined ? pr.values[f.key] : simBaseRaw[f.key];
+    state[f.key] = v;
+    simEls[f.key].input.value = v;
+    simEls[f.key].out.textContent = fmt(v);
+  });
+  setPresetUi(pr.name, true);
+  renderSim();
+}
+function currentRaw() {
+  const raw = Object.assign({}, simBaseRaw);
   SIM.forEach((f) => { raw[f.key] = state[f.key]; });
+  return raw;
+}
+function renderSim(pulse) {
+  const raw = currentRaw();
   const p = WebModel.evaluate(MODEL, raw).prob;
   const grade = gradeOf(p);
-  const decision = p >= DEC ? "拒贷" : "通过";
   $("gauge-txt").textContent = pct(p);
-  $("gauge-val").style.stroke = gradeColor[grade];
+  $("gauge-val").style.stroke = gradeColorLight[grade];
   $("gauge-val").style.strokeDasharray = Math.min(Math.max(p, 0.02), 1) * 100 + " 100";
   $("sim-grade").textContent = grade + " 档";
-  $("sim-grade").style.color = gradeColor[grade];
-  $("sim-decision").textContent = "建议：" + decision + "（阈值 " + DEC + "）";
+  $("sim-grade").style.color = gradeColorLight[grade];
+  $("sim-decision").textContent = "建议：" + decisionOf(p) + "（阈值 " + DEC + "）";
   const logit = logitOf(p);
-  const dLogit = logit - baseLogit;
+  const p0 = WebModel.evaluate(MODEL, simBaseRaw).prob;
+  const baseLog = logitOf(p0);
+  const dLogit = logit - baseLog;
   $("sim-note").innerHTML = "预测违约概率 <b>" + pct(p) + "</b>　log-odds <b>" + logit.toFixed(3) +
-    "</b>　相对中位客户 p₀=" + pct(baseProb) + " 变化 <b>" + (dLogit >= 0 ? "+" : "") + dLogit.toFixed(3) + "</b>";
-  // 单字段局部效应：只改该字段（其余中位数），对 log-odds 的贡献
+    "</b>　相对当前基准 p₀=" + pct(p0) + " 变化 <b>" + (dLogit >= 0 ? "+" : "") + dLogit.toFixed(3) + "</b>";
   const contribs = SIM.map((f) => {
-    if (Math.abs(state[f.key] - f.median) < 1e-12) return { label: f.label, value: 0 };
-    const rawI = Object.assign({}, MODEL.raw_medians);
+    const bv = simBaseRaw[f.key] !== undefined ? simBaseRaw[f.key] : f.median;
+    if (Math.abs(state[f.key] - bv) < 1e-12) return { label: f.label, value: 0 };
+    const rawI = Object.assign({}, simBaseRaw);
     rawI[f.key] = state[f.key];
-    return { label: f.label, value: logitOf(WebModel.evaluate(MODEL, rawI).prob) - baseLogit };
+    return { label: f.label, value: logitOf(WebModel.evaluate(MODEL, rawI).prob) - baseLog };
   });
   const maxC = Math.max(...contribs.map((c) => Math.abs(c.value)), 0.001);
   contribs.sort((a, b) => Math.abs(b.value) - Math.abs(a.value));
@@ -980,8 +1329,144 @@ function renderSim() {
       w + '%;background:' + (pos ? "#e8697a" : "#4cc3b3") + '"></i></div><span class="num" style="text-align:right">' +
       (pos ? "+" : "") + c.value.toFixed(3) + "</span></div>";
   }).join("");
+  const res = $("sim-result");
+  if (pulse !== false) { res.classList.remove("live"); void res.offsetWidth; res.classList.add("live"); }
 }
-renderSim();
+function startAuto() {
+  if (!PRESETS.length) return;
+  stopAuto();
+  let i = 0;
+  if (presetName) {
+    const cur = PRESETS.findIndex((q) => q.name === presetName);
+    i = cur >= 0 ? (cur + 1) % PRESETS.length : 0;
+  }
+  applyPreset(PRESETS[i]);
+  $("sim-auto").classList.add("on");
+  $("sim-auto").textContent = "⏸ 自动演示中";
+  autoTimer = setInterval(() => {
+    i = (i + 1) % PRESETS.length;
+    applyPreset(PRESETS[i]);
+  }, 2600);
+}
+function stopAuto() {
+  if (autoTimer) { clearInterval(autoTimer); autoTimer = null; }
+  const b = $("sim-auto");
+  if (b) { b.classList.remove("on"); b.textContent = "▶ 自动演示"; }
+}
+$("sim-auto").addEventListener("click", () => { if (autoTimer) stopAuto(); else startAuto(); });
+renderSim(false);
+
+/* ---------- model test bench: real test-set customers ---------- */
+const TB_CASES = (SITE.tb && SITE.tb.cases) || [];
+const tb = { queue: [], cur: null, scored: false, seen: 0, correct: 0, tp: 0, fp: 0, fn: 0, tn: 0, maxDiff: 0, rows: [] };
+function tbShuffle(arr) {
+  const a = arr.slice();
+  for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+  return a;
+}
+function tbRenderStats() {
+  const total = TB_CASES.length;
+  $("tb-count").textContent = tb.seen;
+  $("tb-acc").textContent = tb.seen ? (tb.correct / tb.seen * 100).toFixed(1) + "%" : "—";
+  $("tb-miss").textContent = tb.fn;
+  $("tb-fals").textContent = tb.fp;
+  $("tb-p-prob").textContent = tb.maxDiff ? tb.maxDiff.toExponential(1) : "—";
+  $("tb-bar").style.width = (total ? tb.seen / total * 100 : 0) + "%";
+  $("tb-tp").textContent = tb.tp;
+  $("tb-fn").textContent = tb.fn;
+  $("tb-fp").textContent = tb.fp;
+  $("tb-tn").textContent = tb.tn;
+}
+function tbRenderLog() {
+  if (!tb.rows.length) { $("tb-log").innerHTML = '<div class="tb-empty">还没有抽检记录</div>'; return; }
+  const rows = tb.rows.slice(0, 30).map((r) => {
+    const truth = r.y === 1 ? "逾期" : "正常";
+    const dec = r.pred ? "拒贷" : "通过";
+    const res = r.y === 1 ? (r.pred ? "正确拦截" : "漏判") : (r.pred ? "误拒" : "正确通过");
+    const cls = r.ok ? (r.y === 1 ? "ok" : "ok") : (r.y === 1 ? "bad" : "warn");
+    return "<tr><td>#" + r.id + "</td><td>" + truth + "</td><td>" + pct(r.p) + "</td><td>" + dec +
+      "</td><td>" + r.diff.toExponential(1) + '</td><td><span class="tb-tag ' + cls + '">' + res + "</span></td></tr>";
+  }).join("");
+  $("tb-log").innerHTML = "<table><thead><tr><th>样本</th><th>真实</th><th>预测概率</th><th>建议</th><th>JS-Py 误差</th><th>结果</th></tr></thead><tbody>" + rows + "</tbody></table>";
+}
+function tbReset() {
+  tb.queue = []; tb.cur = null; tb.scored = false;
+  tb.seen = tb.correct = tb.tp = tb.fp = tb.fn = tb.tn = 0; tb.maxDiff = 0; tb.rows = [];
+  $("tb-case").innerHTML = '<div class="tb-empty">点击下方按钮抽取一位真实客户</div>';
+  $("tb-res").innerHTML = '<div class="tb-empty">尚未抽取样本</div>';
+  $("tb-log").innerHTML = '<div class="tb-empty">还没有抽检记录</div>';
+  tbRenderStats();
+}
+function tbDraw() {
+  if (!TB_CASES.length) return;
+  if (!tb.queue.length) tb.queue = tbShuffle(TB_CASES);
+  tb.cur = tb.queue.pop();
+  tb.scored = false;
+  $("tb-case").innerHTML = '<h4>真实客户样本 <span class="tb-id">#' + tb.cur.id + ' · 11 个关键字段（其余 188 个字段随样本载入）</span></h4>' +
+    '<div class="tb-fields">' + SIM.map((f) => '<div class="tb-chip"><small>' + f.label + '</small><b>' + fmt(tb.cur.raw[f.key]) + "</b></div>").join("") + "</div>";
+  $("tb-res").innerHTML = '<div class="tb-empty">真实标签已隐藏。点击“▶ 用模型打分”现场预测，同时翻开真实标签对照。</div>';
+}
+function tbScoreCur() {
+  if (!tb.cur || tb.scored) return;
+  const c = tb.cur;
+  const p = WebModel.evaluate(MODEL, c.raw).prob;
+  const diff = Math.abs(p - c.py_prob);
+  const pred = p >= DEC ? 1 : 0;
+  const ok = pred === c.y;
+  if (pred === 1 && c.y === 1) tb.tp++;
+  else if (pred === 1 && c.y === 0) tb.fp++;
+  else if (pred === 0 && c.y === 1) tb.fn++;
+  else tb.tn++;
+  tb.seen++; if (ok) tb.correct++;
+  tb.maxDiff = Math.max(tb.maxDiff, diff);
+  tb.scored = true;
+  const g = gradeOf(p);
+  const truth = c.y === 1 ? "逾期客户（坏）" : "正常客户（好）";
+  const verdict = c.y === 1
+    ? (pred === 1 ? '<span class="tb-tag ok">✓ 正确拦截</span>' : '<span class="tb-tag bad">✗ 漏判</span>')
+    : (pred === 1 ? '<span class="tb-tag warn">△ 误拒好客户</span>' : '<span class="tb-tag ok">✓ 正确通过</span>');
+  $("tb-res").innerHTML =
+    '<div style="display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:8px">' +
+      '<div><span class="tb-big" style="color:' + gradeColorLight[g] + '">' + pct(p) + '</span>' +
+      '<span class="tb-tag info">' + g + ' 档</span><span class="tb-tag ' + (pred ? "bad" : "ok") + '">建议：' + (pred ? "拒贷" : "通过") + "</span></div>" +
+      "<div>真实标签：<b>" + truth + "</b> " + verdict + "</div></div>" +
+    '<div class="tnote" style="margin-top:8px">阈值 ' + DEC + "；JS 与 Python 概率差 " + diff.toExponential(2) + "</div>";
+  tb.rows.unshift({ id: c.id, y: c.y, p, pred, ok, diff });
+  tbRenderStats();
+  tbRenderLog();
+}
+function tbBatch() {
+  if (!TB_CASES.length) return;
+  tb.seen = tb.correct = tb.tp = tb.fp = tb.fn = tb.tn = 0; tb.maxDiff = 0; tb.rows = [];
+  TB_CASES.forEach((c) => {
+    const p = WebModel.evaluate(MODEL, c.raw).prob;
+    const diff = Math.abs(p - c.py_prob);
+    const pred = p >= DEC ? 1 : 0;
+    const ok = pred === c.y;
+    if (pred === 1 && c.y === 1) tb.tp++;
+    else if (pred === 1 && c.y === 0) tb.fp++;
+    else if (pred === 0 && c.y === 1) tb.fn++;
+    else tb.tn++;
+    tb.seen++; if (ok) tb.correct++;
+    tb.maxDiff = Math.max(tb.maxDiff, diff);
+    tb.rows.unshift({ id: c.id, y: c.y, p, pred, ok, diff });
+  });
+  tb.cur = null; tb.scored = false; tb.queue = [];
+  $("tb-case").innerHTML = '<div class="tb-empty">批量测试完成：30 条已全部测完。可点击“抽取一条真实客户”单独抽检，或“重置”重新开始。</div>';
+  $("tb-res").innerHTML =
+    '<div style="display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:8px">' +
+      '<div><span class="tb-big" style="color:#1d4ed8">' + (tb.correct / tb.seen * 100).toFixed(1) + '%</span><span class="tb-tag info">30 条全量</span></div>' +
+      "<div>TP " + tb.tp + " / FN " + tb.fn + " / FP " + tb.fp + " / TN " + tb.tn + "</div></div>" +
+    '<div class="tnote" style="margin-top:8px">当前批量结果与离线参考同源于 Python，浏览器内实时结果应与离线参考一致。</div>';
+  tbRenderStats();
+  tbRenderLog();
+}
+$("tb-draw").addEventListener("click", tbDraw);
+$("tb-run").addEventListener("click", tbScoreCur);
+$("tb-reset").addEventListener("click", tbReset);
+$("tb-reset2").addEventListener("click", tbReset);
+$("tb-batch").addEventListener("click", tbBatch);
+tbRenderStats();
 </script>
 </body>
 </html>
@@ -1029,6 +1514,13 @@ def render() -> str:
         .replace("__EVOL_BARS__", "".join(evol_bars))
         .replace("__TIER_ROWS__", "".join(tier_rows))
         .replace("__GRADE_ROWS__", "".join(grade_rows))
+        .replace("__TB_N__", str(tb_summary["n"]))
+        .replace("__TB_POS__", str(tb_summary["pos"]))
+        .replace("__TB_ACC__", f"{tb_summary['acc']:.1%}")
+        .replace("__TB_TP__", str(tb_summary["tp"]))
+        .replace("__TB_FP__", str(tb_summary["fp"]))
+        .replace("__TB_FN__", str(tb_summary["fn"]))
+        .replace("__TB_TN__", str(tb_summary["tn"]))
     )
     out = ROOT / "index.html"
     out.write_text(html, encoding="utf-8")

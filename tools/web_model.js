@@ -1,4 +1,4 @@
-/* 真实 LightGBM 模型离线推理（与 src/feature_engineering.py、src/ensemble.py 同逻辑）。
+/* 真实 XGBoost 最终模型离线推理（与 src/feature_engineering.py、src/ensemble.py 同逻辑）。
  * 用法：predict(MODEL, {x_001: 1.0, ...})，缺失字段自动取训练集中位数；数值可为 null 表示缺失。
  * 浏览器与 Node（tools/_verify_web_model.mjs）共用同一份实现，保证展示页推理与 Python 模型一致。 */
 (function (global) {
