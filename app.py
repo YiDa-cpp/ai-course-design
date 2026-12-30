@@ -329,12 +329,16 @@ def tree_member(model):
 
 
 @st.cache_resource(show_spinner=False)
-def load_explainer(model):
-    """为单条 SHAP 解释缓存 TreeExplainer；失败返回 None（页面自动跳过解释块）。"""
+def load_explainer(_model, model_key: str = ""):
+    """为单条 SHAP 解释缓存 TreeExplainer；失败返回 None（页面自动跳过解释块）。
+
+    模型对象（XGBoost）不可哈希，参数名加下划线让 Streamlit 不参与哈希；
+    用模型文件名 + 修改时间作为缓存键，换模型后会自动重建解释器。
+    """
     try:
         import shap
 
-        member = tree_member(model)
+        member = tree_member(_model)
         if member is None:
             return None
         return shap.TreeExplainer(member)
@@ -342,9 +346,15 @@ def load_explainer(model):
         return None
 
 
-def single_shap(model, frame: pd.DataFrame, feature_order: list[str], top_n: int = 6) -> list[dict]:
+def single_shap(
+    model,
+    frame: pd.DataFrame,
+    feature_order: list[str],
+    top_n: int = 6,
+    model_key: str = "",
+) -> list[dict]:
     """返回单条样本贡献最大的 top_n 个特征及贡献方向（log-odds）。"""
-    explainer = load_explainer(model)
+    explainer = load_explainer(model, model_key)
     if explainer is None:
         return []
     try:
@@ -628,26 +638,32 @@ def main() -> None:
             else:
                 default = float(f["default"])
             st.markdown(f"**{f['label']}**")
-            if f["widget"] == "slider":
-                values[key] = float(
-                    st.slider(
-                        label=key,
-                        min_value=f["min"],
-                        max_value=f["max"],
-                        value=default,
-                        step=f["step"],
-                        key=f"in_{key}",
-                        label_visibility="collapsed",
-                    )
+            if f["widget"] in ("slider", "number"):
+                # Streamlit 1.68 要求 min/max/value/step 类型严格一致：
+                # 步长为整数时统一用 int，否则统一用 float（如 x_127 的 0.5 步长）
+                integral = (
+                    float(f["step"]).is_integer()
+                    and float(f["min"]).is_integer()
+                    and float(f["max"]).is_integer()
                 )
-            elif f["widget"] == "number":
+                if integral:
+                    min_v = int(f["min"])
+                    max_v = int(f["max"])
+                    val_v = int(round(default))
+                    step_v = int(round(f["step"]))
+                else:
+                    min_v = float(f["min"])
+                    max_v = float(f["max"])
+                    val_v = float(default)
+                    step_v = float(f["step"])
+                widget = st.slider if f["widget"] == "slider" else st.number_input
                 values[key] = float(
-                    st.number_input(
+                    widget(
                         label=key,
-                        min_value=f["min"],
-                        max_value=f["max"],
-                        value=default,
-                        step=f["step"],
+                        min_value=min_v,
+                        max_value=max_v,
+                        value=val_v,
+                        step=step_v,
                         key=f"in_{key}",
                         label_visibility="collapsed",
                     )
@@ -688,7 +704,8 @@ def main() -> None:
             medians = load_raw_medians()
             prob, frame = predict_one(model, values, feature_order, medians)
             base_prob = float(model.predict_proba(build_input_frame({}, feature_order, medians))[0, 1])
-            contrib = single_shap(model, frame, feature_order)
+            model_key = f"{model_path.name}:{int(model_path.stat().st_mtime)}"
+            contrib = single_shap(model, frame, feature_order, model_key=model_key)
         except Exception as exc:  # noqa: BLE001 —— Demo 需要把任何错误显示给人看
             st.error(f"预测失败：{type(exc).__name__}: {exc}")
             with st.expander("查看详细报错（调试用）"):
