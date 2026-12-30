@@ -41,6 +41,8 @@
 │   ├── build_report.py       # 生成课程设计报告 docx
 │   └── build_manual.py       # 生成操作手册 docx
 ├── app.py                    # Streamlit 单笔实时预测（11 字段 + 单特征 SHAP）
+├── start.py                  # 一键启动器（菜单 / 演示 / 自检 / 重跑全流程）
+├── 启动项目.bat               # Windows 双击入口（等同 python start.py）
 ├── tests/
 │   └── test_predict.py       # 冒烟测试（无需数据）
 ├── data_dictionary.md        # D1 数据字典：201 个字段的含义、类型、缺失率
@@ -78,6 +80,29 @@ python -m src.predict --input data/raw/train.csv --output reports/pred.csv
 ```bash
 python -m unittest discover -s tests -v
 ```
+
+## 一键启动（推荐）
+
+不想记命令时，直接双击项目根目录的 **`启动项目.bat`**（或在终端执行 `python start.py`），会弹出菜单：
+
+1. 启动完整演示（推荐）：自动打开 `index.html` 静态展示页，并启动 `app.py`（11 字段 + 单特征 SHAP）
+2. 启动完整演示：静态展示页 + `app/streamlit_app.py`（单条 + 批量上传）
+3. 只打开静态展示页 `index.html`
+4. 重跑完整训练 / 评估 / 文档流程（约 20–30 分钟，会先确认）
+5. 环境与产物自检（关键文件、依赖、单元测试）
+
+也可以跳过菜单直接传参：
+
+```bash
+python start.py demo                 # 静态页 + app.py
+python start.py demo --app full      # 静态页 + app/streamlit_app.py
+python start.py site                 # 只打开 index.html
+python start.py app --port 8502      # 只启动 app.py
+python start.py full --yes           # 重跑全流程（不询问）
+python start.py check                # 自检
+```
+
+脚本会自动使用 `.venv` 里的 Python；8501 端口被占用时自动换下一个空闲端口（也可用 `--port` 指定）。启动后在终端按 `Ctrl+C` 或直接关闭窗口即可停止 Streamlit。
 
 ## 在线展示页
 

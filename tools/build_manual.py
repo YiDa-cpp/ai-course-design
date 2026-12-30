@@ -472,8 +472,28 @@ make_table(
     [3.2, 9.6, 2.6],
 )
 
+h2("2.5　一键启动（推荐，不想记命令时用）")
+para("双击项目根目录的 `启动项目.bat`（或在终端执行 `python start.py`），会弹出菜单：", first_indent=True)
+code_block([
+    r"1. 启动完整演示（推荐）：静态展示页 + app.py（单笔 + SHAP）",
+    r"2. 启动完整演示：静态展示页 + app/streamlit_app.py（单条 + 批量上传）",
+    r"3. 只打开静态展示页 index.html",
+    r"4. 重跑完整训练 / 评估 / 文档流程（约 20–30 分钟）",
+    r"5. 环境与产物自检（关键文件、依赖、单元测试）",
+    r"0. 退出",
+])
+para("脚本会自动使用 `.venv` 里的 Python；8501 端口被占用时自动换下一个空闲端口；按 Ctrl+C 或关闭窗口即可停止 Streamlit。也可跳过菜单直接传参：", first_indent=True)
+code_block([
+    r"python start.py demo                 # 静态页 + app.py",
+    r"python start.py demo --app full      # 静态页 + app/streamlit_app.py",
+    r"python start.py site                 # 只打开 index.html",
+    r"python start.py app --port 8502      # 只启动 app.py",
+    r"python start.py full --yes           # 重跑全流程（不询问）",
+    r"python start.py check                # 自检",
+])
+
 # ================= 3 使用方式 =================
-h1("3　三种使用方式")
+h1("3　四种使用方式")
 h2("3.1　方式一：直接打开一页式展示页（推荐答辩使用）")
 para("仓库根目录的 `index.html` 是自包含的单文件网页：图表已经按相对路径引用 `reports/figures/`，阈值滑块的数据内嵌在页面里，不需要联网、不需要启动 Python。在资源管理器中双击即可，或在终端执行：", first_indent=True)
 code_block([r"start index.html"])
@@ -668,6 +688,9 @@ code_block([
     r"cd D:\HuaweiMoveData\Users\34079\Desktop\人工智能大作业",
     r".venv\Scripts\activate",
     r"",
+    r"# 一键启动（推荐）",
+    r"python start.py                      # 菜单；或双击 启动项目.bat",
+    r"",
     r"# 一页式展示（无需 Python）",
     r"start index.html",
     r"streamlit run app.py                      # 单笔实时预测 11 字段",
@@ -703,6 +726,8 @@ code_block([
     r"├─ tests/test_predict.py     11 项单元测试",
     r"├─ tools/                    build_site.py、build_report.py、make_arch.py",
     r"├─ app.py                    Streamlit 单笔实时预测（11 字段）",
+    r"├─ start.py                  一键启动器（菜单 / 演示 / 自检 / 重跑全流程）",
+    r"├─ 启动项目.bat              Windows 双击入口（等同 python start.py）",
     r"├─ index.html                一页式展示页（自适应手机）",
     r"├─ data_dictionary.md        201 个字段的数据字典",
     r"├─ 使用教程.md                精简版命令教程",
