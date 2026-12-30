@@ -32,7 +32,7 @@ fe_tx_amt_per_month 月均交易金额,fe_tx_amt_per_month,0.024322300494939556
 fe_loan_cnt_per_org_180 180天单机构放款笔数,fe_loan_cnt_per_org_180,0.023468732294859365
 fe_credit_share 信用卡交易金额占比,fe_credit_share,0.021579152721504215
 x_153 30天内还款笔数,x_153,0.02144004265323747
-fe_cards_total 信用卡总数,fe_cards_total,0.02103225773057784
+fe_cards_total 卡片总数（借记卡+贷记卡）,fe_cards_total,0.02103225773057784
 fe_apply_per_org_90 90天单机构申请笔数,fe_apply_per_org_90,0.0205610943576321
 fe_repay_fail_trend 30天-90天还款失败率差,fe_repay_fail_trend,0.02050978592404863
 fe_loan_amt_per_cnt_30 30天平均单笔放款额,fe_loan_amt_per_cnt_30,0.020413583987858145

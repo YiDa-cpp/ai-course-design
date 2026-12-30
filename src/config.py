@@ -14,7 +14,6 @@ MODEL_DIR = ROOT / "models"
 REPORT_DIR = ROOT / "reports"
 FIGURE_DIR = REPORT_DIR / "figures"
 TABLE_DIR = REPORT_DIR / "tables"
-CONFIG_DIR = ROOT / "configs"
 
 # 标签列与主键列：换数据集时只改这里
 TARGET_COL = "y"
@@ -39,11 +38,3 @@ def ensure_dirs():
     """创建运行时需要的目录（数据目录请你自己放数据）。"""
     for d in (RAW_DIR, PROCESSED_DIR, MODEL_DIR, FIGURE_DIR, TABLE_DIR):
         d.mkdir(parents=True, exist_ok=True)
-
-
-def read_config(path):
-    """读取 YAML 配置（D5 之后的 LightGBM 参数等）。"""
-    import yaml
-
-    with open(path, "r", encoding="utf-8") as f:
-        return yaml.safe_load(f)

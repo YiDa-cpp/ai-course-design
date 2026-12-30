@@ -176,7 +176,7 @@
         },
         {
           "feature": "fe_cards_total",
-          "meaning": "信用卡总数",
+          "meaning": "卡片总数（借记卡+贷记卡）",
           "value": 1.0,
           "shap": 0.14515653252601624
         },

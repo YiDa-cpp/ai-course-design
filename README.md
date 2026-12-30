@@ -12,8 +12,6 @@
 .
 ├── app/
 │   └── streamlit_app.py      # 可选：演示界面（D8）
-├── configs/
-│   └── lgbm.yaml             # LightGBM 参数与调参网格（D5–D6）
 ├── data/                     # 数据（被 .gitignore 忽略，不进仓库）
 │   ├── README.md             # 数据来源与放置说明
 │   ├── raw/                  # 原始数据，只读
@@ -52,7 +50,7 @@
 ├── data_dictionary.md        # D1 数据字典：201 个字段的含义、类型、缺失率
 ├── index.html                # 一页式静态展示页（阈值滑块 + 真实模型试算 + 测试台）
 ├── 模型测试指南.md            # 5 层测试方法与通过标准
-├── 使用教程.md                # 启动器与四种使用方式
+├── 使用教程.md                # 启动器与五种使用方式
 ├── requirements.txt
 └── README.md
 ```
@@ -114,7 +112,7 @@ python start.py check                # 自检
 
 ## 在线展示页
 
-`index.html` 是一页式展示：动态 Web 指挥舱入口 → 数据 → 方法 → 结果 → 阈值决策（可拖动滑块）→ 可解释 → 在线试算 → 模型测试台 → 结论。适合答辩时直接投屏，也可以发给老师看。页面内嵌 730 KB 的真实 XGBoost 模型（`reports/tables/web_model.json`）：「在线试算」可套用 4 个真实客户画像或拖动 11 个字段，支持自动演示；「模型测试台」从测试划分中抽 30 条真实样本（正负各 15），现场打分并与真实标签对照，可一键批量统计混淆矩阵；ROC/PR 曲线由测试集真实预测绘制。
+`index.html` 是一页式展示：动态 Web 指挥舱入口 → 数据 → 方法 → 结果 → 阈值决策（可拖动滑块）→ 可解释 → 在线试算 → 模型测试台 → 结论。适合答辩时直接投屏，也可以发给老师看。页面内嵌真实 XGBoost 模型（`tools/web_model.js`，数据源为 `reports/tables/web_model.json`）：「在线试算」可套用 4 个真实客户画像或拖动 11 个字段，支持自动演示；「模型测试台」从测试划分中抽 30 条真实样本（正负各 15），现场打分并与真实标签对照，可一键批量统计混淆矩阵；ROC/PR 曲线由测试集真实预测绘制。
 
 ## 动态 Web 指挥舱（推荐演示方式）
 
@@ -196,7 +194,7 @@ python start.py check                # 自检
 - 随机森林的 KS 0.443 最高，排序能力最强；LightGBM 调参后 KS 0.418，已经追近。
 - 调参把 LightGBM 从 0.754 抬到 0.765（+1.1 个点），最佳参数：`num_leaves=63, learning_rate=0.02, min_child_samples=200, colsample_bytree=0.6, subsample=0.8, reg_lambda=20`，早停得到 396 棵树。
 - 差距在噪声范围内：训练集只有 7.7k 行，验证集 1.6k 行，AUC 差 0.002 没有统计意义，D6 会用重复交叉验证复核。
-- 产出：`reports/tables/gbm_metrics.json`、`reports/tables/experiments.csv`、`reports/figures/12_gbm_roc_pr.png`、`models/lgbm_tuned.joblib`。
+- 产出：`reports/tables/gbm_metrics.json`、`reports/tables/experiments.csv`、`reports/figures/12_gbm_roc_pr.png`、`models/lgbm_tuned.joblib`（仅重跑 D5 调参时生成，当前仓库未保留该中间模型）。
 
 ## 模型复核与定型（D6）
 
@@ -231,7 +229,7 @@ python start.py check                # 自检
 
 - 均衡阈值 0.13 的成本 788，比保守低 115、比激进低 181；三档都写进报告，让业务方按风险偏好选，而不是只给一个数字。
 - 风险分级按验证集分位数：A ≥ 0.519（占 5%，实际逾期 **47.0%**）、B ≥ 0.344（15%，41.9%）、C ≥ 0.124（30%，26.4%）、D（50%，5.8%），等级与逾期率严格单调。
-- 全局 SHAP Top5：`fe_tx_amt_per_cnt` 平均单笔交易金额、`fe_loan_amt_per_cnt_180` 180 天平均每笔放款金额、`x_122` 金融类交易月份数、`x_127` 金融类消费金额均值/标准差、`x_146` 180 天最大单笔放款金额——领域汇总特征跃升前二，「单笔金额异常放大 + 多头借贷 + 金融消费活跃」是主信号。
+- 全局 SHAP Top5：`fe_tx_amt_per_cnt` 平均单笔交易金额、`fe_loan_amt_per_cnt_180` 180 天平均每笔放款金额、`x_122` 金融类交易月份数、`x_127` 金融类消费金额均值/标准差、`x_146` 180 天内单笔放款金额最小值——领域汇总特征跃升前二，「单笔金额异常放大 + 多头借贷 + 金融消费活跃」是主信号。
 - 个体解释：`17_shap_waterfall_high.png`、`18_shap_waterfall_low.png`，并在 `reports/tables/shap_demo.json` 保存 5 个示范客户的前 8 个贡献特征，供 `app.py` 与展示页离线调用。
 - 错误分析（t=0.13）：验证集漏过 50 个坏客户（15.5%）、误拒 538 个好客户（36.5%）；明细见 `reports/tables/error_cases.csv`，报告 6.3 节据此写「错在什么人身上」。
 - 测试集一次性评估：AUC **0.8055** / KS **0.4887** / PR-AUC **0.4611** / F1 **0.4956**（t=0.13），通过率 51.1%，通过样本逾期率 **4.97%**（全样本 19.5%）。测试集比验证集高 3 个点，属于这一折偏易，不是调参痕迹——阈值在测试集上没有任何调整。

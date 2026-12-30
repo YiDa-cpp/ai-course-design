@@ -22,7 +22,7 @@ FEATURE_DESCRIPTIONS = {
     "fe_flag_sum": "标签类字段数量",
     "fe_insure_cnt": "保险类字段数量",
     "fe_invest_cnt": "理财类字段数量",
-    "fe_cards_total": "信用卡总数",
+    "fe_cards_total": "卡片总数（借记卡+贷记卡）",
     "fe_bank_cards_total": "银行业卡片总数",
     "fe_bank_card_conc": "银行卡集中度",
     "fe_tx_amt_per_cnt": "平均单笔交易金额",
